@@ -1068,3 +1068,15 @@ body.edition-hybrid .audio-panel {
   body.edition-hybrid .hero:not(.live-mode) .focus-desc { display: none; }
   body.edition-hybrid .hero:not(.live-mode) .focus-actions { border-top: 0; padding-top: 0; margin-top: 10px; }
 }
+
+/* 電腦版：地標圖跟著視窗寬度縮放，資訊卡收窄，避免卡片擋住地標（視窗偏方時最明顯） */
+@media (min-width: 980px) {
+  body.edition-hybrid .skyline { height: min(68%, 37vw); }
+  body.edition-hybrid .hero:not(.live-mode) .hero-stage .focus-card {
+    flex-basis: clamp(500px, 45vw, 600px);
+    width: clamp(500px, 45vw, 600px);
+  }
+}
+@media (min-width: 980px) and (max-height: 760px) {
+  body.edition-hybrid .skyline { height: min(66%, 37vw); }
+}
