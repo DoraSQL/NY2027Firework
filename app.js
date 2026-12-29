@@ -1421,9 +1421,9 @@
       const p = splitCeil(f.start - t);
       const days = Math.floor(p.total / 86400);
       const left = days > 0 ? `${days} 天 ${Math.floor((p.total % 86400) / 3600)} 小時` : hms(p);
-      return `🎆 這裡的煙火不是午夜放！${f.label} 開始，還有 ${left}`;
+      return `🎇 這裡的煙火不是午夜放！${f.label} 開始，還有 ${left}`;
     }
-    if (t < f.end) return `🎆 煙火施放中！還有 ${hms(splitCeil(f.end - t)).slice(3)}`;
+    if (t < f.end) return `🎇 煙火施放中！還有 ${hms(splitCeil(f.end - t)).slice(3)}`;
     return `這裡的煙火已在 ${f.label} 施放完畢，現在繼續倒數跨年`;
   }
 
@@ -1531,7 +1531,7 @@
   function onCityNewYear(list) {
     const focusHit = list.find((x) => x.id === focusId);
     const c = focusHit || list[0];
-    toast(list.length > 1 ? `🎆 ${list.map((x) => x.shortName).join('、')} 一起跨入 2027 年！` : `🎆 ${c.name} 已經跨入 2027 年！`);
+    toast(list.length > 1 ? `🎇 ${list.map((x) => x.shortName).join('、')} 一起跨入 2027 年！` : `🎇 ${c.name} 已經跨入 2027 年！`);
     if (Show.active) return; // 煙火秀自己會處理
     if (c.id === focusId && LiveTheater.active) { // 正在看直播：只在直播視窗旁邊放幾發，不蓋住畫面
       const r = $('#liveStage').getBoundingClientRect();
