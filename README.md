@@ -97,6 +97,7 @@ NY2027Firework/
 ├── index.html   頁面結構
 ├── style.css    外觀、動畫、手機版排版
 ├── app.js       倒數、地圖、煙火、音效、直播、許願牆
+├── landmarks-art.js   八個現場的黑金風格地標圖
 ├── README.md    這份說明
 └── LICENSE      授權條款
 ```
