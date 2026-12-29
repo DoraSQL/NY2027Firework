@@ -1080,3 +1080,31 @@ body.edition-hybrid .audio-panel {
 @media (min-width: 980px) and (max-height: 760px) {
   body.edition-hybrid .skyline { height: min(66%, 37vw); }
 }
+
+/* 直播等待小煙火：光點往上飛，開成一朵小煙火 */
+.live-loading {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 12px; text-align: center; pointer-events: none;
+  background: radial-gradient(circle at 50% 38%, #1c1830, #09080f 72%);
+  transition: background-color .4s;
+}
+.live-loading[hidden] { display: none; }
+.live-loading.is-slow { background: rgba(9, 8, 15, .5); justify-content: flex-end; }
+.ll-art { width: min(132px, 34%); overflow: visible; }
+.live-loading.is-slow { gap: 0; }
+.live-loading.is-slow .ll-art { width: 58px; }
+.ll-trail, .ll-ray { stroke: #f5d284; stroke-width: 2; stroke-linecap: round; }
+.ll-ray2 { stroke: #7ce8d0; stroke-width: 1.6; }
+.ll-spark, .ll-core { fill: #fff5d9; }
+.ll-text { margin: 0; font-size: 13.5px; font-weight: 700; color: #ffe3a6; text-shadow: 0 1px 6px #000; }
+.ll-trail, .ll-spark { animation: llRise 2s ease-out infinite; }
+.ll-ray { stroke-dasharray: 1 1; animation: llRay 2s ease-out infinite; }
+.ll-core { transform-box: fill-box; transform-origin: center; animation: llCore 2s ease-out infinite; }
+@keyframes llRise { 0% { transform: translateY(8px); opacity: 0; } 10% { opacity: 1; } 38% { transform: translateY(-54px); opacity: 1; } 42%, 100% { transform: translateY(-54px); opacity: 0; } }
+@keyframes llRay { 0%, 38% { stroke-dashoffset: 1; opacity: 0; } 40% { stroke-dashoffset: 1; opacity: 1; } 62% { stroke-dashoffset: 0; opacity: 1; } 92%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes llCore { 0%, 38% { transform: scale(0); opacity: 0; } 44% { transform: scale(2.2); opacity: 1; } 70%, 100% { transform: scale(.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ll-trail, .ll-spark { animation: none !important; opacity: 0; }
+  .ll-ray, .ll-core { animation: none !important; }
+}

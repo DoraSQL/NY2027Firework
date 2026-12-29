@@ -154,6 +154,14 @@
 
           <div class="live-viewport" id="liveViewport">
             <div class="live-frame-wrap" id="liveFrameWrap"></div>
+            <div class="live-loading" id="liveLoading" hidden role="status">
+              <svg class="ll-art" viewBox="0 0 120 120" aria-hidden="true">
+                <line class="ll-trail" x1="60" y1="112" x2="60" y2="98"/>
+                <circle class="ll-spark" cx="60" cy="98" r="2.6"/>
+                <g class="ll-burst"><line class="ll-ray" pathLength="1" x1="69.0" y1="44.0" x2="94.0" y2="44.0"/><line class="ll-ray" pathLength="1" x1="67.8" y1="48.5" x2="89.4" y2="61.0"/><line class="ll-ray" pathLength="1" x1="64.5" y1="51.8" x2="77.0" y2="73.4"/><line class="ll-ray" pathLength="1" x1="60.0" y1="53.0" x2="60.0" y2="78.0"/><line class="ll-ray" pathLength="1" x1="55.5" y1="51.8" x2="43.0" y2="73.4"/><line class="ll-ray" pathLength="1" x1="52.2" y1="48.5" x2="30.6" y2="61.0"/><line class="ll-ray" pathLength="1" x1="51.0" y1="44.0" x2="26.0" y2="44.0"/><line class="ll-ray" pathLength="1" x1="52.2" y1="39.5" x2="30.6" y2="27.0"/><line class="ll-ray" pathLength="1" x1="55.5" y1="36.2" x2="43.0" y2="14.6"/><line class="ll-ray" pathLength="1" x1="60.0" y1="35.0" x2="60.0" y2="10.0"/><line class="ll-ray" pathLength="1" x1="64.5" y1="36.2" x2="77.0" y2="14.6"/><line class="ll-ray" pathLength="1" x1="67.8" y1="39.5" x2="89.4" y2="27.0"/><line class="ll-ray ll-ray2" pathLength="1" x1="65.8" y1="45.6" x2="79.3" y2="49.2"/><line class="ll-ray ll-ray2" pathLength="1" x1="64.2" y1="48.2" x2="74.1" y2="58.1"/><line class="ll-ray ll-ray2" pathLength="1" x1="61.6" y1="49.8" x2="65.2" y2="63.3"/><line class="ll-ray ll-ray2" pathLength="1" x1="58.4" y1="49.8" x2="54.8" y2="63.3"/><line class="ll-ray ll-ray2" pathLength="1" x1="55.8" y1="48.2" x2="45.9" y2="58.1"/><line class="ll-ray ll-ray2" pathLength="1" x1="54.2" y1="45.6" x2="40.7" y2="49.2"/><line class="ll-ray ll-ray2" pathLength="1" x1="54.2" y1="42.4" x2="40.7" y2="38.8"/><line class="ll-ray ll-ray2" pathLength="1" x1="55.8" y1="39.8" x2="45.9" y2="29.9"/><line class="ll-ray ll-ray2" pathLength="1" x1="58.4" y1="38.2" x2="54.8" y2="24.7"/><line class="ll-ray ll-ray2" pathLength="1" x1="61.6" y1="38.2" x2="65.2" y2="24.7"/><line class="ll-ray ll-ray2" pathLength="1" x1="64.2" y1="39.8" x2="74.1" y2="29.9"/><line class="ll-ray ll-ray2" pathLength="1" x1="65.8" y1="42.4" x2="79.3" y2="38.8"/><circle class="ll-core" cx="60" cy="44" r="4"/></g>
+              </svg>
+              <p class="ll-text" id="liveLoadingText"></p>
+            </div>
             <p class="live-slow" id="liveSlow" hidden role="status"></p>
             <div class="live-card" id="liveCard" hidden>
               <p class="lc-kicker" id="liveCardKicker"></p>

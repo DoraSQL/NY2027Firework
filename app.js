@@ -2022,6 +2022,7 @@
     let attempt = 0;          // 每次連線都 +1，舊鏡頭的回報就會被忽略
     let timers = [];
     let watch = 0;            // 卡住偵測的計時器
+    let quick = 0;            // 等第一個畫面時的快速檢查
     let retryAt = 0, retryIv = 0;
     let waitingOnline = false;
     let playing = false, everPlayed = false, bufferSince = 0, lastTime = -1, frozenSince = 0;
@@ -2043,7 +2044,7 @@
     };
     const F = () => (slowNet() ? 1.6 : 1);
     const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
-    const clearTimers = () => { timers.forEach(clearTimeout); timers = []; clearInterval(watch); watch = 0; };
+    const clearTimers = () => { timers.forEach(clearTimeout); timers = []; clearInterval(watch); watch = 0; clearInterval(quick); quick = 0; };
     const camName = (i) => `鏡頭 ${CAM_LETTERS[i] || i + 1}`;
     const srcOf = (id) => LIVE_SOURCES[id] || { search: ytSearch(cityById(id).name + ' 跨年 直播'), cams: [] };
     const watchUrl = (cam) => (cam.kind === 'video'
@@ -2112,8 +2113,18 @@
     /* ---- 畫面 ---- */
     function setBadge(state, text) { dom.badge.dataset.state = state; dom.badge.textContent = text; }
     function setSlow(msg) { dom.slow.textContent = msg || ''; dom.slow.hidden = !msg; }
+    /** 等待小煙火：YouTube 還沒有畫面時才出現；廣告或直播一開始就收掉，不擋「略過」 */
+    function showLoading(text) { dom.loading.classList.remove('is-slow'); dom.loadingText.textContent = text; dom.loading.hidden = false; }
+    function hideLoading() { dom.loading.hidden = true; }
+    /** 等太久：背景變半透明，萬一 YouTube 在等人按播放鍵，訪客才看得到 */
+    function slowLoading() {
+      if (dom.loading.hidden) return;
+      dom.loading.classList.add('is-slow');
+      dom.loadingText.textContent = '網路有點慢，再等一下下…（看到播放鍵可以按）';
+    }
     function hideCard() { dom.card.hidden = true; dom.cardActions.innerHTML = ''; }
     function showCard({ kicker, title, desc, actions = [] }) {
+      hideLoading();
       dom.cardKicker.textContent = kicker || '';
       dom.cardTitle.textContent = title || '';
       dom.cardDesc.textContent = desc || '';
@@ -2187,6 +2198,7 @@
       player = null; frame = null;
       dom.frameWrap.innerHTML = '';
       setSlow('');
+      hideLoading();
       Sound.duck(false);
       updateUnmute();
     }
@@ -2242,6 +2254,7 @@
       renderCams();
       if (navigator.onLine === false) { goOffline(); return; }
       setBadge('loading', why === 'switch' ? `換到${camName(i)}…` : '連線中…');
+      showLoading(why === 'switch' || why === 'manual' ? `換到${camName(i)}…` : `正在連線到${cityById(focusId).name}…`);
 
       const ok = basicMode ? false : await loadApi();
       if (my !== attempt || !active) return;
@@ -2266,8 +2279,13 @@
               player = p;
               // 2. 準備好之後，只要播放秒數有在動（廣告也算）就耐心等；完全沒動靜 20 秒才換鏡頭
               lastMove = Date.now();
-              later(() => { if (my === attempt && !everPlayed && !inAd) setSlow('網路有點慢，正在努力載入畫面…'); }, 7000 * F());
+              later(() => { if (my === attempt && !everPlayed && !inAd) slowLoading(); }, 7000 * F());
               watch = setInterval(() => check(my), 2000);
+              // 還沒有畫面時看得勤一點，廣告一開始就馬上收掉等待動畫
+              quick = setInterval(() => {
+                if (my !== attempt || !player || everPlayed || inAd) { clearInterval(quick); return; }
+                if (!document.hidden) watchAd();
+              }, 400);
             },
             onStateChange: (e) => { if (my === attempt) onState(e.data); },
             onError: (e) => { if (my === attempt) fail('error', e.data); }
@@ -2285,6 +2303,7 @@
       frame.addEventListener('load', () => {
         if (my !== attempt) return;
         loaded = true;
+        hideLoading();
         setBadge('warn', '無法確認訊號');
         setSlow('YouTube 的播放器介面載不到，改用簡易模式：沒辦法自動偵測斷線，畫面停住或出現錯誤時請按「換鏡頭」或「YouTube 開」。');
         later(() => { if (my === attempt) setSlow(''); }, 12000);
@@ -2299,6 +2318,7 @@
         inAd = false;
         playing = true; everPlayed = true; bufferSince = 0; frozenSince = 0;
         setSlow('');
+        hideLoading();
         setBadge('live', 'LIVE');
         hideCard();
         renderCams();
@@ -2321,6 +2341,7 @@
         lastMove = Date.now();
         if (!inAd && preTime > 0) {
           inAd = true;
+          hideLoading();
           setBadge('loading', '廣告中…');
           setSlow('YouTube 正在播廣告，播完就會接直播；看到「略過」可以按');
         }
@@ -2561,7 +2582,7 @@
     function init() {
       dom = {
         toggleBtn: $('#liveToggleBtn'), stage: $('#liveStage'), title: $('#liveTitle'), badge: $('#liveBadge'),
-        frameWrap: $('#liveFrameWrap'), slow: $('#liveSlow'), cd: $('#liveCd'),
+        frameWrap: $('#liveFrameWrap'), slow: $('#liveSlow'), loading: $('#liveLoading'), loadingText: $('#liveLoadingText'), cd: $('#liveCd'),
         card: $('#liveCard'), cardKicker: $('#liveCardKicker'), cardTitle: $('#liveCardTitle'),
         cardDesc: $('#liveCardDesc'), cardActions: $('#liveCardActions'),
         cams: $('#liveCams'), nextBtn: $('#liveNextBtn'), unmute: $('#liveUnmuteBtn'),
