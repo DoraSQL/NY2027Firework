@@ -1920,54 +1920,72 @@
   const LIVE_KEY_OLD = 'ny2027-wall-live-v1';
   const MAX_USER_CAMS = 5;
   const ytSearch = (q) => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) + '&sp=EgJAAQ%253D%253D';
-  // 內建頻道 ID 皆於 2026/12/28～29 查過 YouTube 頻道頁。頻道沒在直播時，就會自動換下一個鏡頭。
-  // 盡量填「頻道」而不是「影片」：頻道一開播就會自動播出來，不用當天補網址。
-  // hint：還沒開播時，在說明卡告訴訪客大概幾點會有畫面。
+  // 內建鏡頭皆於 2026/12/29 查過 YouTube：影片存在，而且允許嵌入。
+  // ・opens：預定開播時間（UTC）。還沒到就先看後面的鏡頭，時間到了自動切過去。
+  // ・kind: 'channel' 只有在那個頻道「剛好只有一場直播」時才播得出來（YouTube 的限制），
+  //   所以同時開很多場直播的頻道，要填影片 ID。
+  // ・hint：全部都還沒開播時，在說明卡告訴訪客幾點會有畫面。
   const LIVE_SOURCES = {
     taipei: {
       search: ytSearch('台北101 2027 跨年煙火 直播'),
-      cams: [{ kind: 'channel', id: 'UCJLjpq7pTJRbP3vtx0LxB9Q', label: '臺北市官方即時影像', note: '播放這個頻道當下的直播，不一定對準 101' }]
+      cams: [
+        { kind: 'video', id: 'z_fY1pj1VBw', label: '象山看台北', note: '台北觀光即時影像，24 小時，從象山看市區' },
+        { kind: 'video', id: 'Ndo_8RuefH4', label: '大稻埕碼頭', note: '台北觀光即時影像，24 小時' }
+      ]
     },
     kaohsiung: {
       search: ytSearch('高雄 義大世界 2027 跨年煙火 直播'),
-      hint: '義大官方去年在跨年前約 10 分鐘才開播，開播後會自動接上',
+      hint: '民視的義大煙火直播預定 12/31 晚上 23:50 開始，開播後會自動接上',
       cams: [
-        { kind: 'channel', id: 'UC8AYRa4pHnubAmXr5sQHLNg', label: '義大官方', note: '義大官方頻道，跨年當晚開播時才看得到' },
-        { kind: 'channel', id: 'UCIU8ha-NHmLjtUwU7dFiXUA', label: '三立新聞網', note: '新聞台直播，不一定正在播義大煙火' }
+        { kind: 'video', id: 'RIeUDy29hOM', label: '民視新聞網', note: '義大摩天輪 999 秒煙火秀直播', opens: Date.UTC(2026, 11, 31, 15, 50) },
+        { kind: 'channel', id: 'UC8AYRa4pHnubAmXr5sQHLNg', label: '義大官方', note: '義大官方頻道，跨年當晚開播時才看得到' }
       ]
     },
     tamsui: {
       search: ytSearch('淡水 八里 跨河煙火 2027 直播'),
-      cams: [{ kind: 'channel', id: 'UCBekjy3cWsLpEjibeFYecLQ', label: '紅樹林有線電視', note: '這個頻道有開直播時才看得到' }]
+      cams: [
+        { kind: 'video', id: 'l5mabHqwmkk', label: '鏡新聞', note: '新北 1314 跨河煙火直播', opens: Date.UTC(2026, 11, 31, 12, 27) },
+        { kind: 'video', id: '4GCKjl4jDhg', label: '淡水渡船頭', note: '紅樹林有線電視，淡水河岸即時影像' }
+      ]
     },
     newyork: {
       search: ytSearch('Times Square New Year 2027 Ball Drop Live'),
-      cams: [{ kind: 'channel', id: 'UC6qrG3W8SMK0jior2olka3g', label: 'EarthCam', note: 'EarthCam 有很多鏡頭，播到的不一定是時代廣場' }]
+      cams: [
+        { kind: 'video', id: '-tnmvCBkvCQ', label: 'EarthCam 跨年直播', note: '時代廣場 2027 跨年活動', opens: Date.UTC(2026, 11, 31, 23, 0) },
+        { kind: 'video', id: 'ZxCeWQ3Lcig', label: '時代廣場北側', note: 'EarthCam 24 小時鏡頭' },
+        { kind: 'video', id: 'KHy_n-EMWY8', label: '時代廣場路口', note: 'EarthCam 24 小時鏡頭' }
+      ]
     },
     kawaguchiko: {
       search: ytSearch('河口湖 富士山 ライブカメラ 花火'),
-      cams: [{ kind: 'channel', id: 'UCK9eHUAiJeNA2i_1TcgZcfw', label: '河口湖有線電視', note: '富士山與河口湖的即時鏡頭' }]
+      cams: [
+        { kind: 'video', id: 'bdUbACCWmoY', label: '河口湖大石公園', note: '河口湖有線電視，隔著湖看富士山' },
+        { kind: 'video', id: '1cnReFAU04k', label: '河口湖富士山', note: '河口湖有線電視，24 小時' }
+      ]
     },
     dubai: {
       search: ytSearch('Dubai Burj Khalifa New Year 2027 Fireworks Live'),
       hint: '官方直播預定台灣時間 1/1 凌晨 1:00 開始，開播後會自動接上',
       cams: [
-        { kind: 'video', id: 'e9eUa-Ab06Q', label: 'Emaar 官方 2027 直播', note: '哈里發塔主辦單位的官方跨年直播' },
-        { kind: 'channel', id: 'UCmLHH1rBEEGNhvR8iFZhBgw', label: 'Emaar 官方頻道', note: '官方換了直播網址時的備用' }
+        { kind: 'video', id: 'e9eUa-Ab06Q', label: 'Emaar 官方直播', note: '哈里發塔主辦單位的官方跨年直播', opens: Date.UTC(2026, 11, 31, 17, 0) },
+        { kind: 'channel', id: 'UCmLHH1rBEEGNhvR8iFZhBgw', label: 'Emaar 官方頻道', note: '官方換了直播網址時的備用', opens: Date.UTC(2026, 11, 31, 17, 0) }
       ]
     },
     london: {
       search: ytSearch('London New Year 2027 Fireworks Live'),
-      hint: '倫敦的直播通常接近當地午夜（台灣時間 1/1 早上 8:00）才開始，開播後會自動接上',
+      hint: 'Sky News 全球跨年直播預定台灣時間 12/31 下午 2:30 開始，倫敦專場是 1/1 凌晨 4:00，開播後會自動接上',
       cams: [
-        { kind: 'channel', id: 'UCrjyygMS1KNuL10AT5AIcBQ', label: 'Livestream Events', note: '英國的活動直播頻道，去年播過倫敦跨年' },
-        { kind: 'channel', id: 'UCCj956IF62FbT7Gouszaj9w', label: 'BBC', note: 'BBC 官方頻道，可能限制海外觀看' },
-        { kind: 'channel', id: 'UC52X5wxOL_s5yw0dQk7NtgA', label: '美聯社 AP', note: '常同時有好幾場直播，不一定是倫敦' }
+        { kind: 'video', id: 'KmsQLjuSmh0', label: '倫敦煙火專場', note: 'Manchester Evening News 的倫敦跨年煙火直播', opens: Date.UTC(2026, 11, 31, 20, 0) },
+        { kind: 'video', id: 'q4VMCe9NDug', label: 'Sky News', note: '全球跨年煙火連播，不一定正在播倫敦', opens: Date.UTC(2026, 11, 31, 6, 30) },
+        { kind: 'channel', id: 'UCrjyygMS1KNuL10AT5AIcBQ', label: 'Livestream Events', note: '英國的活動直播頻道，去年播過倫敦跨年' }
       ]
     },
     sydney: {
       search: ytSearch('Sydney Harbour New Year 2027 Fireworks Live'),
-      cams: [{ kind: 'channel', id: 'UCLav_kTu9PmAEChvGyrPbhQ', label: 'WebcamSydney', note: '雪梨港灣即時鏡頭' }]
+      cams: [
+        { kind: 'video', id: 'AqN4OWOlQkA', label: 'ABC 午夜煙火', note: '澳洲 ABC 的雪梨午夜煙火直播，可能限制海外觀看', opens: Date.UTC(2026, 11, 31, 12, 55) },
+        { kind: 'video', id: '5uZa3-RMFos', label: '雪梨港灣', note: 'WebcamSydney 24 小時鏡頭' }
+      ]
     }
   };
   const CAM_LETTERS = 'ABCDEFGH';
@@ -2117,15 +2135,15 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'live-cam';
-        const st = i === idx ? (playing ? 'on' : 'try') : (failed[i] ? 'bad' : 'wait');
+        const st = failed[i] ? (failed[i] === NOT_OPEN ? 'soon' : 'bad') : (i === idx ? (playing ? 'on' : 'try') : 'wait');
         b.dataset.state = st;
         b.setAttribute('aria-pressed', String(i === idx));
         b.title = cam.note || cam.label;
-        const txt = { on: '播放中', try: '連線中', bad: '連不上', wait: '備用' }[st];
+        const txt = { on: '播放中', try: '連線中', bad: '連不上', soon: '未開播', wait: '備用' }[st];
         b.innerHTML = '<i aria-hidden="true"></i><span class="lcm-name"></span><span class="lcm-st"></span>';
         b.querySelector('.lcm-name').textContent = `${camName(i)}・${cam.label}`;
         b.querySelector('.lcm-st').textContent = txt;
-        b.addEventListener('click', () => { failed = {}; manual = true; connect(i, 'manual'); });
+        b.addEventListener('click', () => { pickFirst(); delete failed[i]; manual = true; connect(i, 'manual'); });
         dom.cams.appendChild(b);
       });
     }
@@ -2179,6 +2197,19 @@
         : `https://www.youtube.com/embed/live_stream?channel=${cam.id}&${q}`;
     }
 
+    const NOT_OPEN = '還沒開播';
+    /** 重新從頭挑鏡頭：還沒到開播時間的先跳過；全部都還沒開播就顯示說明卡 */
+    function pickFirst() {
+      failed = {};
+      cams.forEach((cam, j) => { if (cam.opens && now() < cam.opens) failed[j] = NOT_OPEN; });
+      return cams.findIndex((_, j) => !failed[j]);
+    }
+    function connectBest(why) {
+      const i = pickFirst();
+      if (i >= 0) connect(i, why);
+      else { teardown(); stopRetry(); allFailed(); }
+    }
+
     /** 開始看目前現場：決定鏡頭清單，從第一個開始連 */
     function start() {
       if (!active) return;
@@ -2194,7 +2225,7 @@
       dom.search.href = srcOf(c.id).search;
       renderSaved();
       if (!cams.length) { renderCams(); setExt(null); showNoCam(c); return; }
-      connect(0, 'start');
+      connectBest('start');
     }
 
     async function connect(i, why) {
@@ -2306,7 +2337,9 @@
     };
     function fail(reason, code) {
       if (!active) return;
-      const why = reason === 'error' && YT_ERRORS[code] ? YT_ERRORS[code] : REASON[reason];
+      const viaChannel = cams[idx] && cams[idx].kind === 'channel';
+      const why = reason === 'error' && viaChannel && code !== 153 ? '頻道還沒開播，或同時有好幾場直播'
+        : (reason === 'error' && YT_ERRORS[code] ? YT_ERRORS[code] : REASON[reason]);
       teardown();
       if (navigator.onLine === false) { goOffline(); return; }
       failed[idx] = why;
@@ -2365,14 +2398,14 @@
         const left = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
         const p = dom.card.querySelector('[data-act="retry"]');
         if (p) p.textContent = `現在再試（${left} 秒後自動再試）`;
-        if (left <= 0 && !document.hidden) { stopRetry(); failed = {}; connect(0, 'retry'); }
+        if (left <= 0 && !document.hidden) { stopRetry(); connectBest('retry'); }
       };
       showCard({
         kicker: '所有鏡頭暫時都連不上',
         title: cams.length > 1 ? `${cams.length} 個鏡頭都試過了` : '這個鏡頭現在沒有訊號',
         desc: `${hint ? hint + '。' : ''}${lines}。可能是直播還沒開始、已經結束，或網路不穩。倒數和天台煙火照常進行。`,
         actions: [
-          { id: 'retry', label: '現在再試', primary: true, onClick: () => { stopRetry(); failed = {}; connect(0, 'retry'); } },
+          { id: 'retry', label: '現在再試', primary: true, onClick: () => { stopRetry(); connectBest('retry'); } },
           { label: '到 YouTube 找直播 ↗', href: srcOf(focusId).search },
           { label: '貼直播網址', onClick: openUrlBar },
           { label: '回煙火夜空', onClick: () => close() }
@@ -2392,7 +2425,7 @@
       showCard({
         kicker: '網路斷線了',
         title: '先別擔心，倒數照常進行',
-        desc: `網路一恢復，我會自動重新連上${cams.length ? camName(idx) : '直播'}。這段時間可以先看天台煙火。`,
+        desc: `網路一恢復，我會自動重新連上直播。這段時間可以先看天台煙火。`,
         actions: [{ label: '回煙火夜空', primary: true, onClick: () => close() }]
       });
     }
@@ -2463,20 +2496,23 @@
       const t = now();
       return eventsOf(cityById(focusId)).some((e) => t > e - 10 * 60000 && t < e + 5 * 60000);
     }
-    /** 正在看備用鏡頭時，煙火前 30、8、3 分鐘自動回頭找主鏡頭（官方常常快開始才開播） */
+    /** 正在看備用鏡頭時，煙火前 30、8、3 分鐘，以及主鏡頭開播時，自動回頭找主鏡頭 */
     function recheckMain() {
       if (basicMode || manual || navigator.onLine === false) return;
       const onBackup = playing && idx > 0;
       if (!onBackup && !retryIv) return;
       const t = now();
-      eventsOf(cityById(focusId)).forEach((e) => RECHECK_MIN.forEach((m) => {
-        const key = `${focusId}|${e}|${m}`;
-        const late = t - (e - m * 60000);
-        if (late < 0 || late > 60000 || rechecked[key]) return;
-        rechecked[key] = true;
-        failed = {};
-        connect(0, 'recheck');
-      }));
+      const marks = [];
+      eventsOf(cityById(focusId)).forEach((e) => RECHECK_MIN.forEach((m) => marks.push(e - m * 60000)));
+      // 前面的鏡頭開播後 20 秒、2 分鐘各找一次（開播常常會晚一點點）
+      cams.forEach((cam, j) => { if (cam.opens && (j < idx || retryIv)) marks.push(cam.opens + 20000, cam.opens + 120000); });
+      const due = marks.filter((x) => t >= x && t - x < 60000 && !rechecked[`${focusId}|${x}`]);
+      if (!due.length) return;
+      due.forEach((x) => { rechecked[`${focusId}|${x}`] = true; });
+      const keep = failed;
+      const i = pickFirst();
+      if (onBackup && (i < 0 || i >= idx)) { failed = keep; return; } // 現在看的就是最好的，不打斷
+      connectBest('recheck');
     }
 
     /** 每秒由 render() 呼叫：直播時在畫面角落顯示倒數，不用大畫面蓋住直播 */
@@ -2518,9 +2554,12 @@
       dom.closeBtn.addEventListener('click', () => close());
       dom.nextBtn.addEventListener('click', () => {
         if (cams.length < 2) return;
-        failed = {};
+        pickFirst();
+        let n = (idx + 1) % cams.length;
+        while (failed[n] && n !== idx) n = (n + 1) % cams.length;
+        delete failed[n];
         manual = true;
-        connect((idx + 1) % cams.length, 'switch');
+        connect(n, 'switch');
       });
       dom.unmute.addEventListener('click', () => {
         if (!player) return;
@@ -2574,7 +2613,7 @@
         if (active && waitingOnline) {
           waitingOnline = false;
           toast('網路回來了，正在重新連上直播…');
-          setTimeout(() => { if (active) { failed = {}; connect(Math.min(idx, Math.max(0, cams.length - 1)), 'retry'); } }, 1500);
+          setTimeout(() => { if (active && cams.length) connectBest('retry'); }, 1500);
         } else if (!dom.fallbackBar.hidden) {
           dom.fallbackMsg.textContent = '網路恢復了，點「重新連線」就能看直播。';
         } else toast('網路恢復了。');
