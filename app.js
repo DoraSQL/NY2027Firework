@@ -2029,6 +2029,8 @@
     let manual = false;       // 鏡頭是使用者自己選的，就不自動換回主鏡頭
     let wantSound = false;    // 使用者開過聲音，換鏡頭後自動再打開
     let soundSettled = false;
+    let preBuffered = false, inAd = false; // 開播前「先載入、又退回未開始」＝YouTube 在播片頭廣告
+    const AD_WAIT = 120000;   // 廣告最多等 2 分鐘
     const rechecked = {};     // 已經做過的「回頭找主鏡頭」
     const RECHECK_MIN = [30, 8, 3];
     let api = 'idle';         // idle / loading / ready / failed
@@ -2179,7 +2181,7 @@
     function teardown() {
       clearTimers();
       attempt++;
-      soundSettled = false;
+      soundSettled = false; preBuffered = false; inAd = false;
       playing = false; everPlayed = false; bufferSince = 0; lastTime = -1; frozenSince = 0;
       if (player && player.destroy) { try { player.destroy(); } catch (e) { /* 忽略 */ } }
       player = null; frame = null;
@@ -2263,8 +2265,8 @@
               if (my !== attempt) return;
               player = p;
               // 2. 準備好之後 20 秒內要真的開始播；7 秒還沒畫面就先跟你說一聲
-              later(() => { if (my === attempt && !everPlayed) setSlow('網路有點慢，正在努力載入畫面…'); }, 7000 * F());
-              later(() => { if (my === attempt && !everPlayed) fail('slow'); }, 20000 * F());
+              later(() => { if (my === attempt && !everPlayed && !inAd) setSlow('網路有點慢，正在努力載入畫面…'); }, 7000 * F());
+              later(() => { if (my === attempt && !everPlayed && !inAd) fail('slow'); }, 20000 * F());
               watch = setInterval(() => check(my), 2000);
             },
             onStateChange: (e) => { if (my === attempt) onState(e.data); },
@@ -2294,6 +2296,7 @@
       const YTS = window.YT && window.YT.PlayerState ? window.YT.PlayerState : { ENDED: 0, PLAYING: 1, BUFFERING: 3 };
       if (s === YTS.PLAYING) {
         if (!everPlayed) restoreSound();
+        inAd = false;
         playing = true; everPlayed = true; bufferSince = 0; frozenSince = 0;
         setSlow('');
         setBadge('live', 'LIVE');
@@ -2302,11 +2305,19 @@
         updateUnmute();
       } else if (s === YTS.BUFFERING) {
         playing = false;
+        preBuffered = true;
         if (!bufferSince) bufferSince = Date.now();
       } else if (s === YTS.ENDED) {
         fail('ended');
       } else {
         playing = false;
+        if (s === -1 && preBuffered && !everPlayed && !inAd) {
+          inAd = true;
+          const my = attempt;
+          setBadge('loading', '廣告中…');
+          setSlow('YouTube 正在播廣告，播完就會接直播；看到「略過」可以按');
+          later(() => { if (my === attempt && !everPlayed) fail('slow'); }, AD_WAIT);
+        }
       }
     }
 
