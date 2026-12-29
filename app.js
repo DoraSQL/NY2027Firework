@@ -78,6 +78,8 @@
       id: 'tamsui', group: 'tw', region: '新北', shortName: '淡水八里', name: '淡水八里跨河煙火', en: 'Tamsui · Bali',
       offset: 8, lon: 120.7, lat: 26.2,
       landmark: '淡江大橋 × 淡水河夜景',
+      // 淡水的煙火不是午夜放：台灣時間 12/31 20:27 開始，長 13 分 14 秒
+      fireworks: { start: Date.UTC(2026, 11, 31, 12, 27, 0), end: Date.UTC(2026, 11, 31, 12, 40, 14), label: '12/31 晚上 20:27' },
       desc: '橫跨淡水與八里的雙岸跨河煙火，璀璨光瀑映照在寬闊河面與斜張橋影之間。',
       theme: { sky1: '#061026', sky2: '#132d52', sky3: '#2a5878', accent: '#ffd27d', accent2: '#7ce2ff' },
       fw: ['#ffd27d', '#7ce2ff', '#ffffff', '#ff9b7d', '#9ef0c8']
@@ -1246,7 +1248,7 @@
   const els = {
     tabs: $('#cityTabs'), skyline: $('#skyline'), hero: $('#hero'),
     statusTag: $('#statusTag'), focusOffset: $('#focusOffset'), focusName: $('#focusName'),
-    focusLandmark: $('#focusLandmark'), focusDesc: $('#focusDesc'),
+    focusLandmark: $('#focusLandmark'), focusDesc: $('#focusDesc'), focusNotice: $('#focusNotice'),
     localTime: $('#localTime'), localDate: $('#localDate'),
     cdLabel: $('#cdLabel'), cdH: $('#cdH'), cdM: $('#cdM'), cdS: $('#cdS'), cdSub: $('#cdSub'),
     nextUp: $('#nextUp'), board: $('#board'), simBadge: $('#simBadge'), toasts: $('#toasts')
@@ -1411,9 +1413,27 @@
     render();
   }
 
+  /** 煙火不在午夜施放的現場（淡水）：依時間自動顯示「還有多久／施放中／已結束」 */
+  function fireworksNotice(c, t) {
+    const f = c.fireworks;
+    if (!f) return '';
+    if (t < f.start) {
+      const p = splitCeil(f.start - t);
+      const days = Math.floor(p.total / 86400);
+      const left = days > 0 ? `${days} 天 ${Math.floor((p.total % 86400) / 3600)} 小時` : hms(p);
+      return `🎆 這裡的煙火不是午夜放！${f.label} 開始，還有 ${left}`;
+    }
+    if (t < f.end) return `🎆 煙火施放中！還有 ${hms(splitCeil(f.end - t)).slice(3)}`;
+    return `這裡的煙火已在 ${f.label} 施放完畢，現在繼續倒數跨年`;
+  }
+
   function render() {
     const t = now();
     const c = cityById(focusId);
+
+    const notice = fireworksNotice(c, t);
+    if (els.focusNotice.textContent !== notice) els.focusNotice.textContent = notice;
+    els.focusNotice.hidden = !notice;
 
     // 焦點城市
     const lp = localParts(c, t);
@@ -1900,13 +1920,22 @@
   const LIVE_KEY_OLD = 'ny2027-wall-live-v1';
   const MAX_USER_CAMS = 5;
   const ytSearch = (q) => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) + '&sp=EgJAAQ%253D%253D';
-  // 內建頻道 ID 皆於 2026/12/28 查過 YouTube 頻道頁。頻道沒在直播時，就會自動換下一個鏡頭。
+  // 內建頻道 ID 皆於 2026/12/28～29 查過 YouTube 頻道頁。頻道沒在直播時，就會自動換下一個鏡頭。
+  // 盡量填「頻道」而不是「影片」：頻道一開播就會自動播出來，不用當天補網址。
+  // hint：還沒開播時，在說明卡告訴訪客大概幾點會有畫面。
   const LIVE_SOURCES = {
     taipei: {
       search: ytSearch('台北101 2027 跨年煙火 直播'),
       cams: [{ kind: 'channel', id: 'UCJLjpq7pTJRbP3vtx0LxB9Q', label: '臺北市官方即時影像', note: '播放這個頻道當下的直播，不一定對準 101' }]
     },
-    kaohsiung: { search: ytSearch('高雄 義大世界 2027 跨年煙火 直播'), cams: [] },
+    kaohsiung: {
+      search: ytSearch('高雄 義大世界 2027 跨年煙火 直播'),
+      hint: '義大官方去年在跨年前約 10 分鐘才開播，開播後會自動接上',
+      cams: [
+        { kind: 'channel', id: 'UC8AYRa4pHnubAmXr5sQHLNg', label: '義大官方', note: '義大官方頻道，跨年當晚開播時才看得到' },
+        { kind: 'channel', id: 'UCIU8ha-NHmLjtUwU7dFiXUA', label: '三立新聞網', note: '新聞台直播，不一定正在播義大煙火' }
+      ]
+    },
     tamsui: {
       search: ytSearch('淡水 八里 跨河煙火 2027 直播'),
       cams: [{ kind: 'channel', id: 'UCBekjy3cWsLpEjibeFYecLQ', label: '紅樹林有線電視', note: '這個頻道有開直播時才看得到' }]
@@ -1919,8 +1948,23 @@
       search: ytSearch('河口湖 富士山 ライブカメラ 花火'),
       cams: [{ kind: 'channel', id: 'UCK9eHUAiJeNA2i_1TcgZcfw', label: '河口湖有線電視', note: '富士山與河口湖的即時鏡頭' }]
     },
-    dubai: { search: ytSearch('Dubai Burj Khalifa New Year 2027 Fireworks Live'), cams: [] },
-    london: { search: ytSearch('London New Year 2027 Fireworks Live'), cams: [] },
+    dubai: {
+      search: ytSearch('Dubai Burj Khalifa New Year 2027 Fireworks Live'),
+      hint: '官方直播預定台灣時間 1/1 凌晨 1:00 開始，開播後會自動接上',
+      cams: [
+        { kind: 'video', id: 'e9eUa-Ab06Q', label: 'Emaar 官方 2027 直播', note: '哈里發塔主辦單位的官方跨年直播' },
+        { kind: 'channel', id: 'UCmLHH1rBEEGNhvR8iFZhBgw', label: 'Emaar 官方頻道', note: '官方換了直播網址時的備用' }
+      ]
+    },
+    london: {
+      search: ytSearch('London New Year 2027 Fireworks Live'),
+      hint: '倫敦的直播通常接近當地午夜（台灣時間 1/1 早上 8:00）才開始，開播後會自動接上',
+      cams: [
+        { kind: 'channel', id: 'UCrjyygMS1KNuL10AT5AIcBQ', label: 'Livestream Events', note: '英國的活動直播頻道，去年播過倫敦跨年' },
+        { kind: 'channel', id: 'UCCj956IF62FbT7Gouszaj9w', label: 'BBC', note: 'BBC 官方頻道，可能限制海外觀看' },
+        { kind: 'channel', id: 'UC52X5wxOL_s5yw0dQk7NtgA', label: '美聯社 AP', note: '常同時有好幾場直播，不一定是倫敦' }
+      ]
+    },
     sydney: {
       search: ytSearch('Sydney Harbour New Year 2027 Fireworks Live'),
       cams: [{ kind: 'channel', id: 'UCLav_kTu9PmAEChvGyrPbhQ', label: 'WebcamSydney', note: '雪梨港灣即時鏡頭' }]
@@ -1964,6 +2008,11 @@
     let waitingOnline = false;
     let playing = false, everPlayed = false, bufferSince = 0, lastTime = -1, frozenSince = 0;
     let basicMode = false;
+    let manual = false;       // 鏡頭是使用者自己選的，就不自動換回主鏡頭
+    let wantSound = false;    // 使用者開過聲音，換鏡頭後自動再打開
+    let soundSettled = false;
+    const rechecked = {};     // 已經做過的「回頭找主鏡頭」
+    const RECHECK_MIN = [30, 8, 3];
     let api = 'idle';         // idle / loading / ready / failed
     let apiWaiters = [];
 
@@ -2076,7 +2125,7 @@
         b.innerHTML = '<i aria-hidden="true"></i><span class="lcm-name"></span><span class="lcm-st"></span>';
         b.querySelector('.lcm-name').textContent = `${camName(i)}・${cam.label}`;
         b.querySelector('.lcm-st').textContent = txt;
-        b.addEventListener('click', () => { failed = {}; connect(i, 'manual'); });
+        b.addEventListener('click', () => { failed = {}; manual = true; connect(i, 'manual'); });
         dom.cams.appendChild(b);
       });
     }
@@ -2112,6 +2161,7 @@
     function teardown() {
       clearTimers();
       attempt++;
+      soundSettled = false;
       playing = false; everPlayed = false; bufferSince = 0; lastTime = -1; frozenSince = 0;
       if (player && player.destroy) { try { player.destroy(); } catch (e) { /* 忽略 */ } }
       player = null; frame = null;
@@ -2138,6 +2188,7 @@
       const c = cityById(focusId);
       cams = camsFor(c.id);
       failed = {};
+      manual = false;
       idx = 0;
       dom.title.textContent = `${c.name} · 現場直播`;
       dom.search.href = srcOf(c.id).search;
@@ -2211,6 +2262,7 @@
     function onState(s) {
       const YTS = window.YT && window.YT.PlayerState ? window.YT.PlayerState : { ENDED: 0, PLAYING: 1, BUFFERING: 3 };
       if (s === YTS.PLAYING) {
+        if (!everPlayed) restoreSound();
         playing = true; everPlayed = true; bufferSince = 0; frozenSince = 0;
         setSlow('');
         setBadge('live', 'LIVE');
@@ -2244,6 +2296,7 @@
         } else frozenSince = 0;
         lastTime = t;
       }
+      if (playing && soundSettled && typeof player.isMuted === 'function') wantSound = !player.isMuted();
       updateUnmute();
     }
 
@@ -2257,6 +2310,7 @@
       teardown();
       if (navigator.onLine === false) { goOffline(); return; }
       failed[idx] = why;
+      manual = false;
       // 直接開檔案時，YouTube 幾乎每個鏡頭都會拒絕，不用一個個試
       if (isFile && (code === 153 || reason === 'timeout' || reason === 'slow')) { showFileCard(why); return; }
       const next = cams.findIndex((_, j) => j > idx && !failed[j]);
@@ -2304,7 +2358,8 @@
     function allFailed() {
       setBadge('warn', '暫時沒有訊號');
       const lines = cams.map((cam, j) => `${camName(j)}：${failed[j] || '還沒試'}`).join('；');
-      const wait = 60;
+      const hint = now() < targetOf(cityById(focusId)) ? srcOf(focusId).hint : '';
+      const wait = nearEvent() ? 20 : 60; // 快到煙火時間時，更勤快地重試
       retryAt = Date.now() + wait * 1000;
       const paint = () => {
         const left = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
@@ -2315,7 +2370,7 @@
       showCard({
         kicker: '所有鏡頭暫時都連不上',
         title: cams.length > 1 ? `${cams.length} 個鏡頭都試過了` : '這個鏡頭現在沒有訊號',
-        desc: `${lines}。可能是直播還沒開始、已經結束，或網路不穩。倒數和天台煙火照常進行。`,
+        desc: `${hint ? hint + '。' : ''}${lines}。可能是直播還沒開始、已經結束，或網路不穩。倒數和天台煙火照常進行。`,
         actions: [
           { id: 'retry', label: '現在再試', primary: true, onClick: () => { stopRetry(); failed = {}; connect(0, 'retry'); } },
           { label: '到 YouTube 找直播 ↗', href: srcOf(focusId).search },
@@ -2388,9 +2443,46 @@
       dom.toggleBtn.innerHTML = '<span aria-hidden="true">📺</span><span>看現場直播</span>';
     }
 
+    /** 換鏡頭後把聲音接回來。瀏覽器不准自動出聲時，退回靜音繼續播，不讓畫面停住 */
+    function restoreSound() {
+      const my = attempt;
+      if (wantSound && player) { try { player.unMute(); player.setVolume(100); } catch (e) { /* 忽略 */ } }
+      later(() => {
+        if (my !== attempt || !player) return;
+        if (wantSound && !playing && !bufferSince) {
+          try { player.mute(); player.playVideo(); } catch (e) { /* 忽略 */ }
+        }
+        later(() => { if (my === attempt) soundSettled = true; }, 1000);
+        updateUnmute();
+      }, 1500);
+    }
+
+    /** 這個現場的重要時刻：跨年午夜，以及不在午夜的煙火（淡水） */
+    function eventsOf(c) { return c.fireworks ? [c.fireworks.start, targetOf(c)] : [targetOf(c)]; }
+    function nearEvent() {
+      const t = now();
+      return eventsOf(cityById(focusId)).some((e) => t > e - 10 * 60000 && t < e + 5 * 60000);
+    }
+    /** 正在看備用鏡頭時，煙火前 30、8、3 分鐘自動回頭找主鏡頭（官方常常快開始才開播） */
+    function recheckMain() {
+      if (basicMode || manual || navigator.onLine === false) return;
+      const onBackup = playing && idx > 0;
+      if (!onBackup && !retryIv) return;
+      const t = now();
+      eventsOf(cityById(focusId)).forEach((e) => RECHECK_MIN.forEach((m) => {
+        const key = `${focusId}|${e}|${m}`;
+        const late = t - (e - m * 60000);
+        if (late < 0 || late > 60000 || rechecked[key]) return;
+        rechecked[key] = true;
+        failed = {};
+        connect(0, 'recheck');
+      }));
+    }
+
     /** 每秒由 render() 呼叫：直播時在畫面角落顯示倒數，不用大畫面蓋住直播 */
     function tick(diff) {
       if (!active) return;
+      recheckMain();
       if (diff > 0 && diff <= 60000) {
         const s = Math.ceil(diff / 1000);
         dom.cd.hidden = false;
@@ -2427,10 +2519,12 @@
       dom.nextBtn.addEventListener('click', () => {
         if (cams.length < 2) return;
         failed = {};
+        manual = true;
         connect((idx + 1) % cams.length, 'switch');
       });
       dom.unmute.addEventListener('click', () => {
         if (!player) return;
+        wantSound = true;
         try { player.unMute(); player.setVolume(100); } catch (e) { /* 忽略 */ }
         setTimeout(updateUnmute, 300);
       });

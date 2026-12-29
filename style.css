@@ -217,6 +217,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .hero.final-minute .cd-num { color: #ffe3a3; animation: beat 1s ease-in-out infinite; }
 .hero.is-done .cd-num { color: #d6ffe2; text-shadow: 0 0 20px var(--done); }
 .cd-sub { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+.focus-notice { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(255, 210, 125, .55); background: rgba(255, 210, 125, .16); font-size: 14px; font-weight: 700; line-height: 1.5; color: #ffe3a6; font-variant-numeric: tabular-nums; }
+.focus-notice[hidden] { display: none; }
 .focus-desc { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: rgba(255, 246, 236, .88); }
 .focus-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
 .tap-hint { font-size: 12px; color: var(--warm-gold); }
