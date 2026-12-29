@@ -2029,10 +2029,10 @@
     let manual = false;       // 鏡頭是使用者自己選的，就不自動換回主鏡頭
     let wantSound = false;    // 使用者開過聲音，換鏡頭後自動再打開
     let soundSettled = false;
-    let inAd = false, preTime = 0; // 還沒開播、但播放秒數一直在走＝YouTube 在播片頭廣告
-    const AD_WAIT = 150000;        // 廣告最多等 2 分半
+    let inAd = false, preTime = 0, lastMove = 0; // 還沒開播、但播放秒數一直在走＝YouTube 在播片頭廣告
+    const blocked = {};            // YouTube 明確拒絕播放的影片（例如地區限制），不再回頭試，免得又重播一次廣告
     const rechecked = {};     // 已經做過的「回頭找主鏡頭」
-    const RECHECK_MIN = [30, 8, 3];
+    const RECHECK_MIN = [30, 8]; // 不排在最後幾分鐘：換鏡頭會重播廣告，可能錯過倒數
     let api = 'idle';         // idle / loading / ready / failed
     let apiWaiters = [];
 
@@ -2181,7 +2181,7 @@
     function teardown() {
       clearTimers();
       attempt++;
-      soundSettled = false; inAd = false; preTime = 0;
+      soundSettled = false; inAd = false; preTime = 0; lastMove = 0;
       playing = false; everPlayed = false; bufferSince = 0; lastTime = -1; frozenSince = 0;
       if (player && player.destroy) { try { player.destroy(); } catch (e) { /* 忽略 */ } }
       player = null; frame = null;
@@ -2264,9 +2264,9 @@
             onReady: () => {
               if (my !== attempt) return;
               player = p;
-              // 2. 準備好之後 20 秒內要真的開始播；7 秒還沒畫面就先跟你說一聲
+              // 2. 準備好之後，只要播放秒數有在動（廣告也算）就耐心等；完全沒動靜 20 秒才換鏡頭
+              lastMove = Date.now();
               later(() => { if (my === attempt && !everPlayed && !inAd) setSlow('網路有點慢，正在努力載入畫面…'); }, 7000 * F());
-              later(() => { if (my === attempt && !everPlayed && !inAd) fail('slow'); }, 20000 * F());
               watch = setInterval(() => check(my), 2000);
             },
             onStateChange: (e) => { if (my === attempt) onState(e.data); },
@@ -2314,22 +2314,26 @@
     }
 
     /** 片頭廣告：狀態停在「未開始」，但播放秒數會往前走；真的沒畫面時秒數不會動 */
-    function watchAd(my) {
-      if (everPlayed || inAd || typeof player.getCurrentTime !== 'function') return;
+    function watchAd() {
+      if (everPlayed || typeof player.getCurrentTime !== 'function') return false;
       const t = player.getCurrentTime() || 0;
-      if (t > 0.5 && t > preTime + 0.3 && preTime > 0) {
-        inAd = true;
-        setBadge('loading', '廣告中…');
-        setSlow('YouTube 正在播廣告，播完就會接直播；看到「略過」可以按');
-        later(() => { if (my === attempt && !everPlayed) fail('slow'); }, AD_WAIT);
+      if (Math.abs(t - preTime) > 0.05) {
+        lastMove = Date.now();
+        if (!inAd && preTime > 0) {
+          inAd = true;
+          setBadge('loading', '廣告中…');
+          setSlow('YouTube 正在播廣告，播完就會接直播；看到「略過」可以按');
+        }
       }
       preTime = t;
+      if (Date.now() - lastMove > 20000 * F()) { fail('slow'); return true; }
+      return false;
     }
 
     /** 每 2 秒檢查一次：一直轉圈、或畫面時間不會動，就算卡住 */
     function check(my) {
-      if (my !== attempt || !player || document.hidden) { frozenSince = 0; lastTime = -1; return; }
-      watchAd(my);
+      if (my !== attempt || !player || document.hidden) { frozenSince = 0; lastTime = -1; lastMove = Date.now(); return; }
+      if (watchAd()) return;
       const now2 = Date.now();
       if (bufferSince && everPlayed) {
         const sec = (now2 - bufferSince) / 1000;
@@ -2357,6 +2361,7 @@
       const viaChannel = cams[idx] && cams[idx].kind === 'channel';
       const why = reason === 'error' && viaChannel && code !== 153 ? '頻道還沒開播，或同時有好幾場直播'
         : (reason === 'error' && YT_ERRORS[code] ? YT_ERRORS[code] : REASON[reason]);
+      if (reason === 'error' && !viaChannel && [100, 101, 150].includes(code) && cams[idx]) blocked[cams[idx].id] = true;
       teardown();
       if (navigator.onLine === false) { goOffline(); return; }
       failed[idx] = why;
@@ -2513,7 +2518,7 @@
       const t = now();
       return eventsOf(cityById(focusId)).some((e) => t > e - 10 * 60000 && t < e + 5 * 60000);
     }
-    /** 正在看備用鏡頭時，煙火前 30、8、3 分鐘，以及主鏡頭開播時，自動回頭找主鏡頭 */
+    /** 正在看備用鏡頭時，煙火前 30、8 分鐘，以及主鏡頭開播時，自動回頭找主鏡頭 */
     function recheckMain() {
       if (basicMode || manual || navigator.onLine === false) return;
       const onBackup = playing && idx > 0;
@@ -2527,9 +2532,12 @@
       if (!due.length) return;
       due.forEach((x) => { rechecked[`${focusId}|${x}`] = true; });
       const keep = failed;
-      const i = pickFirst();
-      if (onBackup && (i < 0 || i >= idx)) { failed = keep; return; } // 現在看的就是最好的，不打斷
-      connectBest('recheck');
+      pickFirst();
+      if (onBackup) {
+        const i = cams.findIndex((cam, j) => !failed[j] && !blocked[cam.id]);
+        if (i < 0 || i >= idx) { failed = keep; return; } // 現在看的就是最好的，不打斷
+        connect(i, 'recheck');
+      } else connectBest('recheck');
     }
 
     /** 每秒由 render() 呼叫：直播時在畫面角落顯示倒數，不用大畫面蓋住直播 */
