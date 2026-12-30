@@ -5,44 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>2026 → 2027 頂樓天台跨年煙火實況牆</title>
   <meta name="description" content="頂樓天台跨年煙火實況牆：台灣三大跨年煙火（台北 101、高雄義大世界、淡水八里跨河煙火）與全球五大現場（紐約、山梨河口湖、杜拜、倫敦、雪梨），搭配 2027 御金絲綢天燈牆。">
-  <meta name="theme-color" content="#04122a">
+  <meta name="theme-color" content="#070911">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23130d18'/%3E%3Cg stroke='%23ffd078' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M32 32 L32 12'/%3E%3Cpath d='M32 32 L50 24'/%3E%3Cpath d='M32 32 L46 46'/%3E%3Cpath d='M32 32 L18 46'/%3E%3Cpath d='M32 32 L14 24'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='5' fill='%23fff8e6'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=20261229-2">
+  <link rel="stylesheet" href="style.css?v=20261230-1">
 </head>
-<body class="m1-cinema edition-hybrid" data-art-style="noir-gold">
+<body>
   <canvas id="fx" aria-hidden="true"></canvas>
   <a class="skip" href="#main">跳到主要內容</a>
 
   <!-- 頂樓天台滿版夜空舞台 -->
   <section class="hero" id="hero" aria-label="頂樓天台跨年夜空">
+    <!-- 夜景照片＋水面倒影（app.js 的 Scene 會依現場換照片） -->
+    <div class="scene" id="scene" aria-hidden="true">
+      <img class="scene-img" id="sceneA" alt="">
+      <img class="scene-img" id="sceneB" alt="">
+      <canvas class="scene-water" id="sceneWater" hidden></canvas>
+      <img class="scene-ball" id="sceneBall" src="assets/scenes/nyc-ball.png" alt="" hidden>
+      <div class="scene-flash" id="sceneFlash"></div>
+    </div>
+    <!-- 照片載不到時的備用夜空與手繪剪影 -->
     <div class="hero-sky" aria-hidden="true">
       <svg class="stars" id="stars" viewBox="0 0 1200 500" preserveAspectRatio="xMidYMid slice"></svg>
       <div class="moon"></div>
     </div>
     <div class="skyline" id="skyline" aria-hidden="true"></div>
-
-    <!-- 精緻貼頂暖金串燈（不遮擋任何標題與音效按鈕） -->
-    <svg class="terrace-garland" viewBox="0 0 1200 64" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <radialGradient id="bistroGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#fffce0" stop-opacity="1"/>
-          <stop offset="42%" stop-color="#ffca6b" stop-opacity=".75"/>
-          <stop offset="100%" stop-color="#ff8c42" stop-opacity="0"/>
-        </radialGradient>
-      </defs>
-      <path d="M-10,6 Q280,44 600,14 Q920,44 1210,6" fill="none" stroke="rgba(26,16,20,.72)" stroke-width="1.6"/>
-      <g class="bistro-bulbs">
-        <circle cx="85" cy="18" r="13" fill="url(#bistroGlow)"/><circle cx="85" cy="18" r="3" fill="#fff9db"/>
-        <circle cx="210" cy="27" r="14" fill="url(#bistroGlow)"/><circle cx="210" cy="27" r="3.2" fill="#fff9db"/>
-        <circle cx="345" cy="28" r="13" fill="url(#bistroGlow)"/><circle cx="345" cy="28" r="3" fill="#fff9db"/>
-        <circle cx="475" cy="21" r="14" fill="url(#bistroGlow)"/><circle cx="475" cy="21" r="3.2" fill="#fff9db"/>
-        <circle cx="600" cy="14" r="13" fill="url(#bistroGlow)"/><circle cx="600" cy="14" r="3" fill="#fff9db"/>
-        <circle cx="725" cy="21" r="14" fill="url(#bistroGlow)"/><circle cx="725" cy="21" r="3.2" fill="#fff9db"/>
-        <circle cx="855" cy="28" r="13" fill="url(#bistroGlow)"/><circle cx="855" cy="28" r="3" fill="#fff9db"/>
-        <circle cx="990" cy="27" r="14" fill="url(#bistroGlow)"/><circle cx="990" cy="27" r="3.2" fill="#fff9db"/>
-        <circle cx="1115" cy="18" r="13" fill="url(#bistroGlow)"/><circle cx="1115" cy="18" r="3" fill="#fff9db"/>
-      </g>
-    </svg>
+    <div class="live-glow" aria-hidden="true"></div>
 
     <div class="hero-shell">
       <header class="topbar">
@@ -56,26 +43,27 @@
 
         <div class="audio-panel" role="group" aria-label="音效控制">
           <div class="audio-row">
-            <button type="button" class="audio-toggle" id="sfxToggle" aria-pressed="false">
-              <span class="audio-ico" aria-hidden="true">🔇</span>
+            <button type="button" class="audio-toggle" id="sfxToggle" aria-pressed="false" aria-label="煙火聲">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
               <span class="audio-label">煙火聲</span>
               <span class="audio-state">關</span>
             </button>
             <input type="range" class="vol" id="sfxVol" min="0" max="100" value="70" aria-label="煙火音效音量">
           </div>
           <div class="audio-row">
-            <button type="button" class="audio-toggle" id="ambToggle" aria-pressed="false">
-              <span class="audio-ico" aria-hidden="true">🔇</span>
+            <button type="button" class="audio-toggle" id="ambToggle" aria-pressed="false" aria-label="現場歡呼">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
               <span class="audio-label">現場歡呼</span>
               <span class="audio-state">關</span>
             </button>
             <input type="range" class="vol" id="ambVol" min="0" max="100" value="55" aria-label="現場歡呼音量">
           </div>
-          <p class="audio-hint">點開開關就有現場音效</p>
+          <button type="button" class="audio-toggle clean-btn" id="cleanBtn" aria-pressed="false" aria-label="純淨模式" title="收起介面，只看夜景和煙火">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span class="audio-label">純淨模式</span>
+          </button>
         </div>
       </header>
-
-      <div class="sky-stage-spacer" aria-hidden="true"></div>
 
       <!-- 斷線或訊號不良時的溫柔保底提示列 -->
       <div class="live-fallback-bar" id="liveFallbackBar" hidden role="status">
@@ -89,7 +77,7 @@
       </div>
 
       <div class="hero-stage">
-        <div class="focus-card">
+        <div class="focus-card" id="focusCard">
         <div class="focus-head">
           <span class="status-tag" id="statusTag">倒數中</span>
           <span class="focus-offset" id="focusOffset">Taipei · UTC+8</span>
@@ -116,9 +104,9 @@
         <p class="focus-desc" id="focusDesc"></p>
 
         <div class="focus-actions">
-          <button type="button" class="btn btn-primary" id="previewBtn">預覽跨年煙火秀</button>
+          <button type="button" class="btn btn-primary" id="previewBtn"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l13 8-13 8z"/></svg><span>預覽跨年煙火秀</span></button>
           <button type="button" class="btn btn-live" id="liveToggleBtn" aria-pressed="false">
-            <span aria-hidden="true">📺</span><span>看現場直播</span>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="m17 2-5 5-5-5"/></svg><span class="btn-label">看現場直播</span>
           </button>
           <span class="tap-hint">點夜空任意處，親手放一發煙火</span>
         </div>
@@ -136,7 +124,7 @@
               <button type="button" class="live-mini-btn" id="liveNextBtn" hidden>換鏡頭</button>
               <button type="button" class="live-mini-btn" id="liveUrlToggle" aria-expanded="false" aria-controls="liveUrlBar">貼網址</button>
               <a class="live-mini-btn" id="liveExtLink" href="#" target="_blank" rel="noopener noreferrer">YouTube 開 ↗</a>
-              <button type="button" class="live-close" id="liveCloseBtn" aria-label="關閉直播，回到煙火夜空">×</button>
+              <button type="button" class="live-close" id="liveCloseBtn" aria-label="關閉直播，回到煙火夜空"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><span>回到煙火夜空</span></button>
             </div>
           </div>
 
@@ -173,22 +161,16 @@
           </div>
 
           <div class="live-foot">
-            <span class="live-delay-note">直播畫面通常比真實時間晚 10～40 秒，倒數以這個網頁的時鐘為準。</span>
+            <span class="strip-cd" id="liveStripCd">--:--:--</span>
+            <span class="strip-time" id="liveStripTime"></span>
+            <span class="live-delay-note">直播通常比真實時間晚 10～40 秒，倒數以這個網頁的時鐘為準</span>
             <a class="live-search-mini" id="liveSearchLink" href="#" target="_blank" rel="noopener noreferrer">找其他直播 ↗</a>
+            <span class="strip-notice" id="liveStripNotice" hidden></span>
           </div>
         </aside>
       </div>
 
-      <div class="terrace-dock" data-active-group="tw">
-        <!-- 手機版分群切換膠囊 -->
-        <div class="dock-switch" id="dockSwitch" role="group" aria-label="切換台灣或環球跨年現場">
-          <button type="button" class="dock-switch-btn" data-group="tw" aria-pressed="true">
-            <span>台灣現場</span><em>3</em>
-          </button>
-          <button type="button" class="dock-switch-btn" data-group="global" aria-pressed="false">
-            <span>環球跨年</span><em>5</em>
-          </button>
-        </div>
+      <div class="terrace-dock">
         <nav class="city-tabs" id="cityTabs" role="tablist" aria-label="切換八大跨年煙火現場"></nav>
       </div>
     </div>
@@ -261,9 +243,14 @@
 
     <footer class="foot">
       <p class="sim-badge" id="simBadge" hidden></p>
-      <p>純 Canvas、SVG、CSS 與 Web Audio 即時合成 · 依 2026/12/31 各城實際 UTC 偏移計算</p>
+      <p>煙火、倒影與音效由瀏覽器即時產生 · 夜景為原創圖片 · 依 2026/12/31 各城實際 UTC 偏移計算</p>
     </footer>
   </div>
+
+  <button type="button" class="clean-exit" id="cleanExit">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10 10 0 0 1 12 20C5 20 1 12 1 12a18 18 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18 18 0 0 1-2.2 3.2M1 1l22 22"/></svg>
+    <span>退出純淨</span>
+  </button>
 
   <div class="show-overlay" id="showOverlay" hidden role="dialog" aria-modal="true" aria-label="跨年煙火秀">
     <div class="show-inner">
@@ -272,7 +259,7 @@
       <p class="show-sub" id="showSub"></p>
       <div class="show-actions">
         <button type="button" class="btn btn-ghost" id="showReplay" hidden>再看一次</button>
-        <button type="button" class="btn btn-ghost" id="showClose">結束煙火秀</button>
+        <button type="button" class="btn btn-ghost" id="showClose">回到倒數牆</button>
       </div>
     </div>
   </div>
@@ -291,7 +278,6 @@
   </div>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
-  <script src="app.js?v=20261229-2"></script>
-  <script src="landmarks-art.js?v=20261229-2"></script>
+  <script src="app.js?v=20261230-1"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 /* =========================================================
    2026 → 2027 全球跨年煙火時區實況牆
    純原生 JavaScript，零建置、零外部資源
-   模組：時間計算 / 城市資料 / 地標剪影 / 世界地圖 / 煙火 / 音效 / 煙火秀 / 許願牆
+   模組：時間計算 / 城市資料 / 夜景照片與水面倒影 / 世界地圖 / 煙火 / 音效 / 純淨模式 / 煙火秀 / 許願牆 / 直播
    ========================================================= */
 (() => {
   'use strict';
@@ -129,6 +129,7 @@
 
   /* ---------------------------------------------------------
      3. 地標剪影（純 SVG，viewBox 1200 x 400，主地標放右半邊）
+     平常用夜景照片；照片載不到時，才用這些剪影頂替
      --------------------------------------------------------- */
   function rng(seed) { // mulberry32
     let a = seed >>> 0;
@@ -941,6 +942,242 @@
   })();
 
   /* ---------------------------------------------------------
+     5.5 夜景照片、水面倒影、紐約水晶球
+     座標都用「照片裡的比例」（0～1），再換算成畫面位置，所以照片被裁切時也對得準
+       fx / fxNarrow：主角的水平位置（一般畫面／直式全螢幕），裁切時優先保留
+       fy：上下裁切時的對齊（0 靠上、1 靠下）
+       water：[水面線, 倒影最遠畫到哪]；沒有水的現場不寫
+       ground：沒有水的現場，煙火從哪個高度升起
+     --------------------------------------------------------- */
+  const SCENES = {
+    taipei: { img: 'taipei', fx: 0.6, fy: 0.35, ground: 0.72, glow: '214,180,114' },
+    kaohsiung: { img: 'eda', fx: 0.62, fxNarrow: 0.655, fy: 0.6, ground: 0.72, glow: '226,178,104' },
+    tamsui: { img: 'tamsui', fx: 0.6, fxNarrow: 0.632, fy: 0.75, water: [0.68, 0.85], glow: '214,174,108' },
+    newyork: { img: 'nyc', fx: 0.6, fxNarrow: 0.614, fy: 0.55, ground: 0.72, glow: '196,120,96' },
+    kawaguchiko: { img: 'fuji', fx: 0.6, fxNarrow: 0.63, fy: 0.75, water: [0.64, 0.885], glow: '140,168,216' },
+    dubai: { img: 'dubai', fx: 0.58, fxNarrow: 0.64, fy: 0.08, water: [0.75, 0.875], glow: '226,186,112' },
+    london: { img: 'london', fx: 0.47, fxNarrow: 0.735, fy: 0.45, water: [0.64, 0.875], glow: '214,174,108' },
+    sydney: { img: 'sydney', fx: 0.5, fxNarrow: 0.7, fy: 0.75, water: [0.66, 0.87], glow: '162,196,228' }
+  };
+  const sceneUrl = (id) => `assets/scenes/${SCENES[id].img}.jpg`;
+
+  const Scene = (() => {
+    const IMG_W = 1344, IMG_H = 756;
+    const BALL = { x: 826.4, y: 288.4, drop: 66, box: 40 }; // 球在照片裡的位置（像素）；drop＝旗杆頂到落點
+    const el = $('#scene');
+    const slots = [$('#sceneA'), $('#sceneB')];
+    const water = $('#sceneWater');
+    const wctx = water.getContext('2d');
+    const ballEl = $('#sceneBall');
+    const flashEl = $('#sceneFlash');
+    let slot = 0, token = 0, cur = null, ballProg = 0, lastFlash = 0;
+    let g = { w: 1, h: 1, dw: 1, dh: 1, ox: 0, oy: 0, k: 1, wl: null, wh: 0, squash: 1 };
+    const done = new Set();
+    const strokes = new Map();
+    let clock = 0, skip = false, dirty = false;
+
+    function fit(id, w, h) {
+      const s = SCENES[id];
+      const k = Math.max(w / IMG_W, h / IMG_H);
+      const dw = IMG_W * k, dh = IMG_H * k;
+      const f = w / h < 0.9 && s.fxNarrow ? s.fxNarrow : s.fx;
+      return { k, dw, dh, ox: clamp(w / 2 - f * dw, w - dw, 0), oy: (h - dh) * s.fy };
+    }
+    const place = (img, id) => { const p = fit(id, el.clientWidth, el.clientHeight); img.style.objectPosition = `${p.ox}px ${p.oy}px`; };
+
+    function layout() {
+      const w = el.clientWidth, h = el.clientHeight;
+      if (!w || !h || !cur) return;
+      place(slots[slot], cur);
+      const s = SCENES[cur];
+      g = Object.assign({ w, h, wl: null, wh: 0, squash: 1 }, fit(cur, w, h));
+      if (s.water) {
+        g.wl = Math.round(g.oy + s.water[0] * g.dh);
+        g.wh = Math.max(1, Math.round((s.water[1] - s.water[0]) * g.dh));
+        // 把「水面到夜空頂端」的高度，壓縮進看得到的水面裡，高處的煙火才也有倒影
+        g.squash = g.wh / Math.max(g.wl * 0.6, g.wl - h * 0.05);
+        water.style.top = g.wl + 'px';
+        water.width = w; water.height = g.wh;
+        water.style.height = g.wh + 'px';
+        wctx.lineCap = 'round';
+      }
+      water.hidden = !s.water;
+      paintBall(false);
+    }
+
+    function paintBall(smooth) {
+      const on = cur === 'newyork';
+      ballEl.hidden = !on;
+      if (!on) return;
+      const size = BALL.box * g.k;
+      const x = g.ox + BALL.x * g.k - size / 2;
+      const y = g.oy + (BALL.y - BALL.drop * (1 - ballProg)) * g.k - size / 2;
+      ballEl.style.transition = smooth ? '' : 'none';
+      ballEl.style.width = ballEl.style.height = size + 'px';
+      ballEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    }
+
+    function fetchImg(id) {
+      return new Promise((ok, no) => {
+        const im = new Image();
+        im.onload = () => { done.add(id); ok(); };
+        im.onerror = no;
+        im.src = sceneUrl(id);
+      });
+    }
+    /** 換現場：照片下載好才淡入，下載期間保留上一張，不會閃黑 */
+    async function show(id) {
+      const my = ++token;
+      try {
+        await fetchImg(id);
+        if (my !== token) return;
+        const next = cur ? 1 - slot : slot;
+        const img = slots[next];
+        img.src = sceneUrl(id);
+        if (img.decode) await img.decode().catch(() => {});
+        if (my !== token) return;
+        cur = id; slot = next;
+        slots[next].classList.add('is-active');
+        slots[1 - next].classList.remove('is-active');
+        els.hero.classList.remove('scene-fallback');
+        clearWater();
+        layout();
+        idlePreload(id);
+      } catch (e) {
+        if (my !== token) return;
+        // 照片載不到（斷線等）：改用內建的手繪剪影，畫面不會空掉
+        cur = null;
+        els.skyline.innerHTML = skylineSVG(cityById(id));
+        els.hero.classList.add('scene-fallback');
+      }
+    }
+    /** 其他照片等閒下來再抓：電腦全部先抓，手機只抓左右鄰居；省流量或慢網路就不抓 */
+    let queued = false;
+    function idlePreload(id) {
+      const c = navigator.connection;
+      if (c && (c.saveData || /2g|3g/.test(c.effectiveType || ''))) return;
+      const i = CITIES.findIndex((x) => x.id === id);
+      const n = CITIES.length;
+      const list = SMALL ? [CITIES[(i + 1) % n].id, CITIES[(i - 1 + n) % n].id] : CITIES.map((x) => x.id);
+      if (queued) return;
+      queued = true;
+      setTimeout(async () => {
+        for (const x of list) if (!done.has(x)) await fetchImg(x).catch(() => {});
+        queued = false;
+      }, 1800);
+    }
+
+    const rect = () => el.getBoundingClientRect();
+    const visible = () => { const b = rect(); return b.bottom > 120 && b.top < window.innerHeight; };
+    /** 夜空裡的一點：fx、fy 是夜空範圍內的比例，回傳視窗座標 */
+    function at(fx, fy) {
+      const b = rect();
+      if (!visible()) return { x: fx * window.innerWidth, y: (0.1 + fy * 0.34) * window.innerHeight };
+      const top = b.height < 460 ? 0.24 : 0.13; // 手機的夜景區比較矮，避開上方標題
+      return { x: b.left + (0.08 + fx * 0.84) * b.width, y: b.top + (top + fy * (0.46 - top)) * b.height };
+    }
+    /** 火箭從哪裡升起：在夜景裡就從水面或地面線升起，才不會劃過下面的文字 */
+    function baseFor(x, y) {
+      const b = rect();
+      if (!cur || els.hero.classList.contains('live-mode') || x < b.left || x > b.right) return null;
+      const s = SCENES[cur];
+      const base = b.top + (g.wl != null ? g.wl : g.oy + s.ground * g.dh);
+      return y > b.top - 40 && y < base - 50 ? base : null;
+    }
+    /** 夜景區比較矮（手機上半部）時，煙火跟著縮小，不會蓋到倒數 */
+    function spread(y) {
+      const b = rect();
+      return b.height < 460 && y < b.bottom ? clamp(b.height / 470, 0.5, 1) : 1;
+    }
+
+    function flash(x, y, size, color) {
+      if (REDUCED || size < 0.6 || !visible() || els.hero.classList.contains('live-mode') || !flashEl.animate) return;
+      const t = performance.now();
+      if (t - lastFlash < 420) return; // 限制閃光次數，避免連閃不舒服
+      lastFlash = t;
+      const b = rect();
+      flashEl.style.setProperty('--x', `${(x - b.left).toFixed(0)}px`);
+      flashEl.style.setProperty('--y', `${(y - b.top).toFixed(0)}px`);
+      flashEl.style.setProperty('--c', color);
+      flashEl.animate([{ opacity: Math.min(0.5, 0.34 * size) }, { opacity: 0 }], { duration: 620, easing: 'ease-out' });
+    }
+
+    /* ---- 倒影：畫在夜景圖層裡（在文字下面），每一發都跟真的煙火同步 ---- */
+    let ref = null;
+    function reflectBegin(ts, k) {
+      ref = null;
+      if (g.wl == null || !cur || els.hero.classList.contains('live-mode')) return;
+      const b = rect();
+      if (b.top + g.wl > window.innerHeight || b.top + g.wl + g.wh < 0) return;
+      ref = b; clock = ts * 0.0035;
+      if (dirty) {
+        wctx.globalCompositeOperation = 'destination-out';
+        wctx.globalAlpha = 1;
+        wctx.fillStyle = `rgba(0,0,0,${Math.min(0.5, 0.17 * k)})`;
+        wctx.fillRect(0, 0, g.w, g.wh);
+      }
+      wctx.globalCompositeOperation = 'lighter';
+    }
+    function reflect(x, y, color, alpha, size) {
+      if (!ref) return;
+      if (SMALL && (skip = !skip)) return;
+      const up = g.wl - (y - ref.top);
+      if (up <= 0) return;
+      const ry = up * g.squash;
+      if (ry > g.wh) return;
+      const deep = ry / g.wh;
+      const rx = x - ref.left + Math.sin(clock + ry * 0.21) * (1.2 + deep * 5);
+      const half = 1.4 + deep * 5;
+      const lv = Math.ceil(alpha * (1 - deep * 0.7) * 5);
+      if (lv < 1) return;
+      const key = color + '|' + lv + '|' + (size > 2 ? 2 : 1);
+      let seg = strokes.get(key);
+      if (!seg) { seg = []; strokes.set(key, seg); }
+      seg.push(rx - half, ry, rx + half);
+    }
+    function reflectGlow(x, y, r, life) {
+      if (!ref) return;
+      const up = g.wl - (y - ref.top);
+      if (up <= 0) return;
+      const cx = x - ref.left, cy = Math.min(g.wh, up * g.squash), R = r * 3.2;
+      const gr = wctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      gr.addColorStop(0, 'rgba(255,236,196,.34)'); gr.addColorStop(1, 'rgba(255,236,196,0)');
+      wctx.globalAlpha = Math.max(0, life) * 0.7;
+      wctx.fillStyle = gr;
+      wctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      dirty = true;
+    }
+    function reflectEnd() {
+      if (!ref) { strokes.clear(); return; }
+      strokes.forEach((seg, key) => {
+        const [color, lv, size] = key.split('|');
+        wctx.globalAlpha = lv * 0.17;
+        wctx.strokeStyle = color;
+        wctx.lineWidth = +size;
+        wctx.beginPath();
+        for (let j = 0; j < seg.length; j += 3) { wctx.moveTo(seg[j], seg[j + 1]); wctx.lineTo(seg[j + 2], seg[j + 1]); }
+        wctx.stroke();
+        dirty = true;
+      });
+      strokes.clear();
+    }
+    function clearWater() {
+      wctx.globalCompositeOperation = 'source-over';
+      wctx.clearRect(0, 0, water.width, water.height);
+      dirty = false;
+    }
+
+    if ('ResizeObserver' in window) new ResizeObserver(layout).observe(el);
+    else window.addEventListener('resize', layout);
+
+    return {
+      show, at, baseFor, spread, flash, visible, reflectBegin, reflect, reflectGlow, reflectEnd, clearWater,
+      setBall(p) { if (Math.abs(p - ballProg) < 0.0005) return; const near = Math.abs(p - ballProg) < 0.05; ballProg = p; paintBall(near); },
+      get info() { return Object.assign({ cur, ballProg }, g); }
+    };
+  })();
+
+  /* ---------------------------------------------------------
      6. 煙火（全螢幕 Canvas 粒子系統）
      --------------------------------------------------------- */
   const Fx = (() => {
@@ -970,7 +1207,8 @@
 
     function launch(tx, ty, opts = {}) {
       const sx = opts.sx != null ? opts.sx : clamp(tx + rand(-0.12, 0.12) * W, 20, W - 20);
-      const sy = H + 6;
+      const base = opts.sy != null ? opts.sy : Scene.baseFor(tx, ty);
+      const sy = base != null ? base : H + 6;
       const dist = Math.max(80, sy - ty);
       const dur = opts.dur || (0.75 + (dist / H) * 0.75) * rand(0.9, 1.1);
       rockets.push({
@@ -995,7 +1233,8 @@
       if (parts.length > MAX) n = Math.round(n * 0.25);
       else if (parts.length > MAX * 0.7) n = Math.round(n * 0.6);
       const c2 = pick(palette.filter((c) => c !== color)) || '#fff';
-      const sp = (SMALL ? 4.6 : 6) * size;
+      const sp = (SMALL ? 4.6 : 6) * size * Scene.spread(y);
+      Scene.flash(x, y, size * quiet, color);
       switch (type) {
         case 'ring': {
           const tilt = rand(0.35, 1);
@@ -1111,7 +1350,7 @@
 
     function salvo(n = 8) {
       for (let i = 0; i < n; i++) {
-        setTimeout(() => launch(rand(0.08, 0.92) * W, rand(0.12, 0.45) * H, { size: rand(1.1, 1.5) }), i * 70);
+        setTimeout(() => { const p = Scene.at(Math.random(), Math.random()); launch(p.x, p.y, { size: rand(1.1, 1.5) }); }, i * 70);
       }
     }
 
@@ -1129,6 +1368,7 @@
       ctx.fillStyle = `rgba(0,0,0,${Math.min(0.5, 0.2 * k)})`;
       ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
+      Scene.reflectBegin(ts, k);
 
       // 火箭
       for (let i = rockets.length - 1; i >= 0; i--) {
@@ -1197,6 +1437,7 @@
         let seg = batches.get(key);
         if (!seg) { seg = []; batches.set(key, seg); }
         seg.push(p.px, p.py, p.x + 0.01, p.y + 0.01);
+        Scene.reflect(p.x, p.y, p.color, alpha, p.size);
       }
       batches.forEach((seg, key) => {
         const [color, a, size] = key.split('|');
@@ -1208,6 +1449,7 @@
         ctx.stroke();
       });
       batches.clear();
+      Scene.reflectEnd();
       for (const p of flashes) {
         ctx.globalAlpha = Math.max(0, p.life);
         const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.flash);
@@ -1215,6 +1457,7 @@
         g.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.flash, 0, Math.PI * 2); ctx.fill();
+        Scene.reflectGlow(p.x, p.y, p.flash, p.life);
       }
       flashes.length = 0;
       ctx.globalAlpha = 1;
@@ -1224,6 +1467,7 @@
         if (idleFrames > 30) {
           ctx.globalCompositeOperation = 'source-over';
           ctx.clearRect(0, 0, W, H);
+          Scene.clearWater();
           raf = 0; idleFrames = 0;
           return;
         }
@@ -1237,7 +1481,8 @@
       get size() { return { W, H }; },
       get count() { return parts.length + rockets.length; },
       randomLaunch(opts = {}) {
-        launch(rand(0.1, 0.9) * W, rand(0.1, 0.42) * H, opts);
+        const p = Scene.at(Math.random(), Math.random());
+        launch(p.x, p.y, opts);
       }
     };
   })();
@@ -1251,7 +1496,8 @@
     focusLandmark: $('#focusLandmark'), focusDesc: $('#focusDesc'), focusNotice: $('#focusNotice'),
     localTime: $('#localTime'), localDate: $('#localDate'),
     cdLabel: $('#cdLabel'), cdH: $('#cdH'), cdM: $('#cdM'), cdS: $('#cdS'), cdSub: $('#cdSub'),
-    nextUp: $('#nextUp'), board: $('#board'), simBadge: $('#simBadge'), toasts: $('#toasts')
+    nextUp: $('#nextUp'), board: $('#board'), simBadge: $('#simBadge'), toasts: $('#toasts'),
+    stripCd: $('#liveStripCd'), stripTime: $('#liveStripTime'), stripNotice: $('#liveStripNotice')
   };
   const FOCUS_KEY = 'ny2027-wall-focus';
   const store = {
@@ -1262,16 +1508,6 @@
   let focusId = null;
   const tabEls = {}, rowEls = {};
   const passed = {};
-
-  let activeGroup = 'tw';
-  function setDockGroup(group) {
-    activeGroup = group === 'global' ? 'global' : 'tw';
-    const dock = els.tabs.closest('.terrace-dock');
-    if (dock) dock.dataset.activeGroup = activeGroup;
-    document.querySelectorAll('.dock-switch-btn').forEach((btn) => {
-      btn.setAttribute('aria-pressed', String(btn.dataset.group === activeGroup));
-    });
-  }
 
   function buildTabs() {
     const groups = [
@@ -1313,10 +1549,6 @@
       wrap.append(lbl, items);
       els.tabs.appendChild(wrap);
     });
-    document.querySelectorAll('.dock-switch-btn').forEach((btn) => {
-      btn.addEventListener('click', () => setDockGroup(btn.dataset.group));
-    });
-    setDockGroup('tw');
     els.tabs.addEventListener('keydown', (e) => {
       const idx = CITIES.findIndex((c) => c.id === focusId);
       let next = null;
@@ -1357,15 +1589,16 @@
     const root = document.documentElement.style;
     Object.entries(c.theme).forEach(([k, v]) => root.setProperty('--' + k, v));
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', c.theme.sky1);
+    if (meta) meta.setAttribute('content', '#070911');
+    root.setProperty('--glow', SCENES[c.id].glow);
     Fx.setPalette(c.fw);
   }
 
-  let swapTimer = 0;
   /** 只橫向捲動分頁列，不會把整個頁面捲回最上面 */
   function scrollTabIntoView(tab) {
-    const bar = tab.parentElement || els.tabs;
-    const left = tab.offsetLeft - bar.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2;
+    const bar = els.tabs;
+    const a = tab.getBoundingClientRect(), b = bar.getBoundingClientRect();
+    const left = bar.scrollLeft + (a.left - b.left) - (bar.clientWidth - a.width) / 2;
     if (typeof bar.scrollTo === 'function') bar.scrollTo({ left: Math.max(0, left), behavior: REDUCED ? 'auto' : 'smooth' });
     else bar.scrollLeft = Math.max(0, left);
   }
@@ -1384,30 +1617,20 @@
     });
     document.querySelectorAll('.city-dot').forEach((g) => g.classList.toggle('is-focus', g.dataset.city === c.id));
 
-    setDockGroup(c.group);
     els.focusName.textContent = c.name;
-    els.focusLandmark.textContent = `代表地標：${c.landmark}`;
+    els.focusLandmark.textContent = c.landmark;
     els.focusDesc.textContent = c.desc;
     els.focusOffset.textContent = `${c.en} · ${fmtOffset(c.offset)}`;
     document.title = `${c.name}跨年倒數｜2026 → 2027 頂樓天台跨年派對`;
 
     if (changed) {
-      clearTimeout(swapTimer);
-      if (els.skyline.innerHTML && !REDUCED) {
-        els.skyline.classList.add('swap');
-        swapTimer = setTimeout(() => {
-          els.skyline.innerHTML = skylineSVG(c);
-          els.skyline.classList.remove('swap');
-        }, 260);
-      } else {
-        els.skyline.innerHTML = skylineSVG(c);
-      }
+      Scene.show(c.id);
       scrollTabIntoView(tabEls[c.id]);
       try { history.replaceState(null, '', '#' + c.id); } catch (e) { /* file:// 某些瀏覽器不允許 */ }
     }
     if (opts.burst && changed) {
-      const { W, H } = Fx.size;
-      Fx.launch(W * rand(0.55, 0.85), H * rand(0.18, 0.32), { size: 0.9, quiet: 0.6 });
+      const p = Scene.at(rand(0.45, 0.9), rand(0.15, 0.6));
+      Fx.launch(p.x, p.y, { size: 0.9, quiet: 0.6 });
     }
     LiveTheater.onCityChange();
     render();
@@ -1464,13 +1687,14 @@
     }
 
     // 紐約水晶球：最後 60 秒慢慢落下
-    if (c.id === 'newyork') {
-      const ball = document.getElementById('nyBall');
-      if (ball) {
-        const prog = done ? 1 : (diff <= 60000 ? 1 - diff / 60000 : 0);
-        ball.style.transform = `translateY(${(prog * 50.5).toFixed(1)}px)`;
-      }
-    }
+    if (c.id === 'newyork') Scene.setBall(done ? 1 : (diff <= 60000 ? 1 - diff / 60000 : 0));
+
+    // 直播劇院下方的單行倒數
+    const strip = done ? `2027 +${hms(splitFloor(-diff))}` : hms(splitCeil(diff));
+    if (els.stripCd.textContent !== strip) els.stripCd.textContent = strip;
+    els.stripTime.textContent = `當地 ${pad(lp.mo)}/${pad(lp.d)} ${pad(lp.h)}:${pad(lp.mi)}`;
+    els.stripNotice.textContent = notice;
+    els.stripNotice.hidden = !notice;
 
     // 看板與分頁
     let nextCity = null;
@@ -1566,6 +1790,36 @@
   /* ---------------------------------------------------------
      8. 跨年煙火秀（預覽 5 秒倒數 / 真實最後 10 秒）
      --------------------------------------------------------- */
+  /** 純淨模式：收起所有介面，只留夜景、煙火和倒數。動一下滑鼠或碰一下螢幕，就會出現「退出純淨」 */
+  const Clean = {
+    on: false, by: null, timer: 0, y: 0,
+    btn: $('#cleanBtn'), exit: $('#cleanExit'),
+    set(on, by = 'user') {
+      if (on === this.on) return;
+      this.on = on; this.by = on ? by : null;
+      if (on) this.y = window.scrollY;
+      document.body.classList.toggle('clean-mode', on);
+      this.btn.setAttribute('aria-pressed', String(on));
+      window.scrollTo({ top: on ? 0 : this.y, behavior: 'instant' });
+      if (on) this.wake();
+      else { clearTimeout(this.timer); document.body.classList.remove('clean-awake'); }
+    },
+    wake() {
+      if (!this.on) return;
+      document.body.classList.add('clean-awake');
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => document.body.classList.remove('clean-awake'), 3200);
+    },
+    leave() {
+      if (Show.active || !Show.ov.hidden) Show.close();
+      this.set(false);
+      this.btn.focus({ preventScroll: true });
+    }
+  };
+  Clean.btn.addEventListener('click', () => Clean.set(true));
+  Clean.exit.addEventListener('click', () => Clean.leave());
+  ['pointermove', 'pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => Clean.wake(), { passive: true }));
+
   const Show = {
     active: false, mode: null, city: null, timers: [], iv: 0, dismissed: {},
     ov: $('#showOverlay'), kicker: $('#showKicker'), num: $('#showNum'), sub: $('#showSub'),
@@ -1575,13 +1829,14 @@
     clearAll() { this.timers.forEach(clearTimeout); this.timers = []; clearInterval(this.iv); this.iv = 0; },
 
     open() {
+      Clean.set(true, 'show');
       this.ov.hidden = false;
+      this.ov.classList.remove('done', 'sky');
       // 先讓 hidden 移除生效，再加淡入
       requestAnimationFrame(() => this.ov.classList.add('on'));
       document.body.classList.add('show-on');
       this.btnReplay.hidden = true;
-      this.btnClose.textContent = '結束煙火秀';
-      this.btnClose.focus({ preventScroll: true });
+      Clean.exit.focus({ preventScroll: true });
     },
     close() {
       if (this.mode === 'real' && this.city) this.dismissed[this.city.id] = true;
@@ -1590,6 +1845,7 @@
       this.ov.classList.remove('on');
       document.body.classList.remove('show-on');
       setTimeout(() => { if (!this.active) this.ov.hidden = true; }, 450);
+      if (Clean.by === 'show') Clean.set(false);
       $('#previewBtn').focus({ preventScroll: true });
     },
     showNum(text, isYear = false) {
@@ -1602,8 +1858,8 @@
     countBeat(n) {
       this.showNum(String(n));
       Sound.tick(false);
-      const { W, H } = Fx.size;
-      Fx.launch(W * rand(0.2, 0.8), H * rand(0.15, 0.35), { size: 0.7, quiet: 0.5, type: pick(['peony', 'ring', 'glitter']) });
+      const p = Scene.at(rand(0.12, 0.88), rand(0.05, 0.7));
+      Fx.launch(p.x, p.y, { size: 0.7, quiet: 0.5, type: pick(['peony', 'ring', 'glitter']) });
     },
 
     startPreview() {
@@ -1648,6 +1904,8 @@
       Sound.cheer();
       const { W, H } = Fx.size;
       Fx.salvo(SMALL ? 6 : 10);
+      // 大字先退場，把天空讓給煙火拼成的 2027
+      this.later(() => this.ov.classList.add('sky'), 1150);
       this.later(() => Fx.textBurst('2027', W / 2, H * 0.3), 1300);
       const total = REDUCED ? 6000 : 16000;
       let t = 900;
@@ -1664,9 +1922,13 @@
       this.later(() => { Fx.salvo(SMALL ? 8 : 14); Sound.cheer(); }, total);
       this.later(() => {
         this.btnReplay.hidden = false;
-        this.btnClose.textContent = '關閉';
+        this.btnClose.textContent = '回到倒數牆';
+        this.ov.classList.remove('sky');
+        this.ov.classList.add('done');
         this.sub.textContent = '願你的 2027 一路閃亮！';
       }, total + 2500);
+      // 真的跨年後沒有人操作，就自動回到倒數牆，繼續迎接下一個現場
+      if (this.mode !== 'preview') this.later(() => this.close(), total + 22000);
     }
   };
 
@@ -1699,10 +1961,10 @@
   // 背景偶爾冒出小煙火，讓畫面一直有節慶感
   if (!REDUCED) {
     setInterval(() => {
-      if (document.hidden || Show.active || LiveTheater.active || Fx.count > 300) return;
-      if (Math.random() < 0.55) {
-        const { W, H } = Fx.size;
-        Fx.launch(rand(0.15, 0.9) * W, rand(0.08, 0.3) * H, { size: rand(0.55, 0.8), quiet: 0.35 });
+      if (document.hidden || Show.active || LiveTheater.active || Fx.count > 300 || !Scene.visible()) return;
+      if (Math.random() < 0.7) {
+        const p = Scene.at(Math.random(), Math.random() * 0.8);
+        Fx.launch(p.x, p.y, { size: rand(0.55, 0.8), quiet: 0.35 });
       }
     }, 4200);
   }
@@ -1715,7 +1977,6 @@
     const btn = $(btnId), vol = $(volId);
     const paint = () => {
       const on = btn.getAttribute('aria-pressed') === 'true';
-      btn.querySelector('.audio-ico').textContent = on ? '🔊' : '🔇';
       btn.querySelector('.audio-state').textContent = on ? '開' : '關';
       vol.style.setProperty('--fill', vol.value + '%');
     };
@@ -2500,7 +2761,8 @@
       els.hero.classList.add('live-mode');
       dom.stage.hidden = false;
       dom.toggleBtn.setAttribute('aria-pressed', 'true');
-      dom.toggleBtn.innerHTML = '<span aria-hidden="true">✨</span><span>回到煙火夜空</span>';
+      dom.toggleBtn.querySelector('.btn-label').textContent = '回到煙火夜空';
+      dom.closeBtn.focus({ preventScroll: true });
       start();
       if (window.innerWidth < 980) dom.stage.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'nearest' });
     }
@@ -2516,7 +2778,8 @@
       dom.urlBar.hidden = true;
       dom.urlToggle.setAttribute('aria-expanded', 'false');
       dom.toggleBtn.setAttribute('aria-pressed', 'false');
-      dom.toggleBtn.innerHTML = '<span aria-hidden="true">📺</span><span>看現場直播</span>';
+      dom.toggleBtn.querySelector('.btn-label').textContent = '看現場直播';
+      dom.toggleBtn.focus({ preventScroll: true });
     }
 
     /** 換鏡頭後把聲音接回來。瀏覽器不准自動出聲時，退回靜音繼續播，不讓畫面停住 */
@@ -2688,6 +2951,7 @@
     if (e.key !== 'Escape') return;
     if (Wish.isOpen) Wish.closeModal();
     else if (Show.active || !Show.ov.hidden) Show.close();
+    else if (Clean.on) Clean.leave();
   });
 
   /** 跨年前 15 分鐘、看直播、看煙火秀時，讓手機螢幕不要自動變暗鎖住（瀏覽器支援才會做） */
@@ -2750,7 +3014,7 @@
   }
 
   // 給自動化測試用的唯讀入口
-  window.__NY2027__ = { parse: parseYouTube, CITIES, targetOf, splitCeil, splitFloor, midnightLon, localParts, get focus() { return focusId; }, setFocus, Show, Fx, Sound };
+  window.__NY2027__ = { parse: parseYouTube, CITIES, targetOf, splitCeil, splitFloor, midnightLon, localParts, get focus() { return focusId; }, setFocus, Show, Fx, Sound, Scene, Clean };
 
   init();
 })();
