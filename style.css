@@ -670,10 +670,10 @@ body.show-on .panel, body.show-on .focus-card, body.show-on .audio-panel, body.s
   background: rgba(14, 9, 20, .92);
   border: 1px solid rgba(255, 214, 152, .34);
   box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .86), 0 0 36px -12px rgba(255, 198, 118, .22);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  animation: liveIn .28s ease both;
+  animation: liveIn .28s ease;
 }
-@keyframes liveIn { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+/* 只做位移、不做淡入：萬一瀏覽器把動畫停住，直播視窗也一定看得到 */
+@keyframes liveIn { from { transform: translateY(10px); } }
 
 .live-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -1156,3 +1156,21 @@ body.show-on .btn-ghost { visibility: visible; }
 }
 @media (max-width: 384px) { .clean-btn .audio-label { display: none; } }
 @media (prefers-reduced-motion: reduce) { .scene-ball { transition: none !important; } }
+
+/* ---- 直播全螢幕（原生全螢幕；iPhone 用鋪滿畫面代替） ---- */
+.live-full-btn { display: inline-flex; align-items: center; gap: 5px; border-color: rgba(214, 180, 114, .6); color: var(--gold-hi); }
+.live-full-btn .ico, .live-fs-bar .ico { width: 13px; height: 13px; }
+.live-viewport:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; background: #000; }
+.live-viewport:-webkit-full-screen { width: 100vw; height: 100vh; aspect-ratio: auto; background: #000; }
+body.live-full { overflow: hidden; }
+body.live-full .live-viewport { position: fixed; inset: 0; z-index: 90; width: 100vw; height: 100dvh; aspect-ratio: auto; background: #000; }
+body.live-full .live-stage { animation: none; overflow: visible; }
+body.live-full .hero-shell { z-index: 80; }
+body.live-full .hero { overflow: visible; }
+.live-fs-bar { position: absolute; z-index: 5; top: 50%; right: max(14px, env(safe-area-inset-right)); transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.live-fs-bar[hidden], .live-fs-bar [hidden] { display: none; }
+.live-fs-bar .live-mini-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; background: rgba(7, 9, 17, .72); border-color: rgba(214, 180, 114, .6); color: var(--gold-hi); opacity: .5; transition: opacity .2s; }
+.live-fs-bar .live-mini-btn:hover, .live-fs-bar .live-mini-btn:focus-visible { opacity: 1; }
+#liveFsUnmute { opacity: 1; }
+@media (hover: none) { .live-fs-bar .live-mini-btn { opacity: .8; } }
+body.live-full #fx { visibility: hidden; }

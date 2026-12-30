@@ -961,6 +961,149 @@
   };
   const sceneUrl = (id) => `assets/scenes/${SCENES[id].img}.jpg`;
 
+  /* ---- 5.4 擬真水面（WebGL）----
+     每一點水面都當成一面會晃動的小鏡子：先算出那裡的波浪斜度，再看它會映到夜空的哪裡。
+     遠方波紋細碎、近處波浪拉長；光點因此自然變成一節一節、會流動的光。
+     沒有顯示卡、或中途失敗時回傳 null，改用 Scene 裡原本的 2D 畫法。 */
+  function makeGlWater(after) {
+    const c = document.createElement('canvas');
+    let gl = null;
+    try { gl = c.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, failIfMajorPerformanceCaveat: true }); } catch (e) { /* 改用 2D */ }
+    if (!gl) return null;
+    // 沒有真的顯示卡、用處理器硬算的電腦：直接用輕量版
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String((info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || '');
+    if (/swiftshader|llvmpipe|software|basic render/i.test(name)) return null;
+    const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+    const FS = `
+precision highp float;
+uniform sampler2D uSky,uLow,uPhoto;
+uniform vec2 uR;      // 水面寬、高
+uniform float uT,uSq,uTop,uHasPhoto;
+uniform vec4 uPh;     // 照片左、上（從水面線算）、寬、高
+float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+vec2 slope(vec2 p,float t){
+  p+=(vec2(noise(p*3.1+t*.13),noise(p*2.7-t*.11+9.))-.5)*.15+(vec2(noise(p*17.+t*.4),noise(p*15.-t*.35+4.))-.5)*.035;   // 打亂規律，才不會像條紋布
+  vec2 s=vec2(0.);float k=26.,a=1.;
+  for(int i=0;i<6;i++){
+    float fi=float(i),an=1.57+sin(fi*2.4+.6)*.72;
+    vec2 d=vec2(cos(an),sin(an));
+    s+=d*cos(dot(p,d)*k+t*sqrt(k)*.36+fi*1.9)*a;
+    k*=1.62;a*=.84;
+  }
+  return s*.36;
+}
+float lum(vec3 c){return dot(c,vec3(.3,.59,.11));}
+void main(){
+  vec2 px=vec2(gl_FragCoord.x,uR.y-gl_FragCoord.y);
+  float d=px.y/uR.y;
+  float z=1./(d+.32);                                       // 透視：越遠越擠
+  vec2 w=vec2((px.x-uR.x*.5)/uR.y*z*.42,z*1.25);
+  vec2 s=slope(w,uT);
+  float up=px.y/uSq;
+  float gust=noise(vec2(w.x*2.2+uT*.05,w.y*1.6-uT*.09));     // 一陣一陣的風：有的地方平、有的地方皺
+  float rough=mix(.55,1.25,gust);
+  float swayX=s.x*rough*uR.y*(.02+.07*d);
+  float swayY=s.y*rough*uTop*.12;
+  float j=(hash(px)-.5)*.35;
+  vec3 sharp=vec3(0.);float ws=0.;
+  for(int i=0;i<11;i++){
+    float o=(float(i)-5.+j)/5.5;
+    float wt=exp(-2.4*o*o);
+    vec2 q=vec2(px.x+swayX*(1.+.5*o),up+swayY+o*uTop*(.07+.07*rough));
+    float inside=step(0.,q.y)*step(q.y,uTop);
+    sharp+=texture2D(uSky,vec2(q.x/uR.x,1.-q.y/uTop)).rgb*wt*inside;ws+=wt;
+  }
+  sharp/=ws;
+  vec3 low=vec3(0.);
+  for(int i=0;i<5;i++){
+    float o=(float(i)-2.)*.17;
+    low+=texture2D(uLow,vec2((px.x+swayX*1.6)/uR.x,clamp(1.-(up/uTop+o),0.,1.))).rgb;
+  }
+  low/=5.;
+  float crest=smoothstep(-.25,.95,s.y+s.x*.35);              // 朝著煙火的那一面波浪才會亮
+  float fine=smoothstep(.62,.95,noise(vec2(w.x*55.,w.y*70.-uT*1.7))); // 細碎的反光點
+  float tex=1.;
+  if(uHasPhoto>.5){                                         // 順著照片裡原本的水紋明暗
+    vec2 u=(px-uPh.xy)/uPh.zw;
+    float a=lum(texture2D(uPhoto,u).rgb),b=0.;
+    b+=lum(texture2D(uPhoto,u+vec2(.012,.004)).rgb)+lum(texture2D(uPhoto,u-vec2(.012,.004)).rgb);
+    b+=lum(texture2D(uPhoto,u+vec2(-.007,.011)).rgb)+lum(texture2D(uPhoto,u+vec2(.007,-.011)).rgb);
+    tex=clamp((a+.05)/(b*.25+.05),.55,1.7);
+  }
+  vec3 col=sharp*(.4+1.9*crest)*7.5+low*(.22+1.5*crest+2.2*fine*crest)*9.;
+  col*=mix(1.,tex,.75)*mix(1.12,.62,d);                      // 越靠近自己，看得越進水裡，倒影越淡
+  float m=max(col.r,max(col.g,col.b));col*=(1.-exp(-m*1.15))/max(m,.0001);      // 壓亮度但保住顏色，不會洗成白色
+  col+=(hash(px*1.7)-.5)/255.;
+  gl_FragColor=vec4(max(col,0.),max(col.r,max(col.g,col.b)));
+}`;
+    const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); return gl.getShaderParameter(o, gl.COMPILE_STATUS) ? o : null; };
+    const v = sh(gl.VERTEX_SHADER, VS), f = sh(gl.FRAGMENT_SHADER, FS);
+    if (!v || !f) return null;
+    const pr = gl.createProgram();
+    gl.attachShader(pr, v); gl.attachShader(pr, f); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
+    gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.bindAttribLocation(pr, 0, 'a');
+    const loc = gl.getAttribLocation(pr, 'a');
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const U = {};
+    ['uSky', 'uLow', 'uPhoto', 'uR', 'uT', 'uSq', 'uTop', 'uHasPhoto', 'uPh'].forEach((n) => { U[n] = gl.getUniformLocation(pr, n); });
+    const tex = [0, 1, 2].map((i) => {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return t;
+    });
+    gl.uniform1i(U.uSky, 0); gl.uniform1i(U.uLow, 1); gl.uniform1i(U.uPhoto, 2);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    const cv = () => { const o = document.createElement('canvas'); return { c: o, x: o.getContext('2d') }; };
+    const sky = cv(), low = cv();
+    let w = 1, h = 1, top = 1, dead = false;
+    c.className = 'scene-water'; c.id = 'sceneWaterGl'; c.hidden = true;
+    after.after(c);
+    c.addEventListener('webglcontextlost', () => { dead = true; c.remove(); });
+    let slow = 0;
+    const put = (i, src) => { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); };
+    const api = {
+      c,
+      get dead() { return dead; },
+      /** 畫質已經降到底還是跑不動，連續約 2 秒就放棄，改用輕量的 2D 倒影 */
+      strain(bad) { slow = bad ? slow + 1 : 0; if (slow > 45) { dead = true; c.remove(); } },
+      layout(g, img) {
+        w = g.w; h = g.wh; top = h / g.squash;
+        c.width = w; c.height = h; c.style.top = g.wl + 'px'; c.style.height = h + 'px';
+        gl.viewport(0, 0, w, h);
+        const k = Math.min(0.5, 900 / w);
+        sky.c.width = Math.max(2, Math.round(w * k)); sky.c.height = Math.max(2, Math.round(top * k));
+        low.c.width = Math.max(2, Math.round(w / 22)); low.c.height = 10;
+        gl.uniform2f(U.uR, w, h); gl.uniform1f(U.uSq, g.squash); gl.uniform1f(U.uTop, top);
+        gl.uniform4f(U.uPh, g.ox, g.oy - g.wl, g.dw, g.dh);
+        let ok = 0;
+        try { if (img && img.naturalWidth) { put(2, img); ok = 1; } } catch (e) { /* 直接開檔案時讀不到照片像素，略過 */ }
+        gl.uniform1f(U.uHasPhoto, ok);
+      },
+      /** src：煙火畫布；(x, y) 是夜空範圍左上角在煙火畫布上的位置（畫布像素） */
+      draw(src, x, y, dpr, t) {
+        sky.x.clearRect(0, 0, sky.c.width, sky.c.height);
+        sky.x.drawImage(src, x, y, w * dpr, top * dpr, 0, 0, sky.c.width, sky.c.height);
+        low.x.clearRect(0, 0, low.c.width, low.c.height);
+        low.x.imageSmoothingQuality = 'high';
+        low.x.drawImage(sky.c, 0, 0, low.c.width, low.c.height);
+        put(0, sky.c); put(1, low.c);
+        gl.uniform1f(U.uT, t % 1000);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+      clear() { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    };
+    return api;
+  }
+
   const Scene = (() => {
     const IMG_W = 1344, IMG_H = 756;
     const BALL = { x: 826.4, y: 288.4, drop: 66, box: 40 }; // 球在照片裡的位置（像素）；drop＝旗杆頂到落點
@@ -968,6 +1111,8 @@
     const slots = [$('#sceneA'), $('#sceneB')];
     const water = $('#sceneWater');
     const wctx = water.getContext('2d');
+    let glw = makeGlWater(water);
+    const useGl = () => { if (glw && glw.dead) { glw = null; layout(); } return !!glw; };
     const ballEl = $('#sceneBall');
     const flashEl = $('#sceneFlash');
     let slot = 0, token = 0, cur = null, ballProg = 0, lastFlash = 0;
@@ -1004,11 +1149,15 @@
         // 把「水面到夜空頂端」的高度，壓縮進看得到的水面裡，高處的煙火才也有倒影
         g.squash = g.wh / Math.max(g.wl * 0.6, g.wl - h * 0.05);
         water.style.top = g.wl + 'px';
-        water.width = w; water.height = g.wh;
-        water.style.height = g.wh + 'px';
-        buildWater();
+        if (glw && !glw.dead) glw.layout(g, slots[slot]);
+        else {
+          water.width = w; water.height = g.wh;
+          water.style.height = g.wh + 'px';
+          buildWater();
+        }
       }
-      water.hidden = !s.water;
+      water.hidden = !s.water || !!glw;
+      if (glw) glw.c.hidden = !s.water;
       smoke.width = Math.max(1, Math.round(w / 5)); smoke.height = Math.max(1, Math.round(h / 5));
       paintBall(false);
     }
@@ -1176,6 +1325,7 @@
       const b = rect();
       if (b.top + g.wl > window.innerHeight || b.top + g.wl + g.wh < 0) return;
       ref = b; clock = ts * 0.001;
+      if (useGl()) return;
       const x = tiny.x;
       x.globalCompositeOperation = 'destination-out';
       x.globalAlpha = 1;
@@ -1184,7 +1334,7 @@
       x.globalCompositeOperation = 'source-over'; // 不用疊加發光，許多光點重疊時才不會洗成白色
     }
     function reflect(x, y, color, alpha, size) {
-      if (!ref) return;
+      if (!ref || glw) return;
       if (SMALL && (skip = !skip)) return;
       const up = g.wl - (y - ref.top);
       if (up <= 0) return;
@@ -1198,7 +1348,7 @@
       seg.push((x - ref.left) / TX, ty);
     }
     function reflectGlow(x, y, r, life, color) {
-      if (!ref) return;
+      if (!ref || glw) return;
       const up = g.wl - (y - ref.top);
       if (up <= 0) return;
       const cx = (x - ref.left) / TX, R = (r * 1.5) / TX;
@@ -1209,8 +1359,16 @@
       tiny.x.fillRect(cx - R, 0, R * 2, tiny.c.height);
       calm = 0;
     }
-    function reflectEnd() {
+    function reflectEnd(src, dpr, q, ms) {
       if (!ref) { strokes.clear(); return; }
+      if (glw) {
+        strokes.clear();
+        glw.strain(q <= 0.31 && ms > 30);
+        if (glw.dead) return;
+        if ((SMALL || q < 0.5) && (beat = !beat)) return; // 手機或跑不動時，水面隔一格畫一次
+        glw.draw(src, ref.left * dpr, (ref.top + g.wl - g.wh / g.squash) * dpr, dpr, clock);
+        return;
+      }
       if (strokes.size) calm = 0; else calm++;
       const x = tiny.x, tall = tiny.c.height * 0.42;
       strokes.forEach((seg, key) => {
@@ -1252,6 +1410,7 @@
       });
     }
     function clearWater() {
+      if (glw && !glw.dead) { glw.clear(); return; }
       tiny.x.clearRect(0, 0, tiny.c.width, tiny.c.height);
       wctx.globalCompositeOperation = 'source-over';
       wctx.clearRect(0, 0, water.width, water.height);
@@ -1264,7 +1423,7 @@
     return {
       show, at, baseFor, radius, flash, addSmoke, drawSmoke, visible, get smoking() { return puffs.length > 0; }, reflectBegin, reflect, reflectGlow, reflectEnd, clearWater,
       setBall(p) { if (Math.abs(p - ballProg) < 0.0005) return; const near = Math.abs(p - ballProg) < 0.05; ballProg = p; paintBall(near); },
-      get info() { return Object.assign({ cur, ballProg }, g); }
+      get info() { return Object.assign({ cur, ballProg, gl: !!glw }, g); }
     };
   })();
 
@@ -1602,7 +1761,7 @@
       }
       flashes.length = 0;
       ctx.globalAlpha = 1;
-      Scene.reflectEnd();
+      Scene.reflectEnd(cvs, DPR, Q, avg);
       Scene.drawSmoke(dt);
 
       if (!rockets.length && !parts.length && !Scene.smoking) {
@@ -1649,7 +1808,6 @@
     nextUp: $('#nextUp'), board: $('#board'), simBadge: $('#simBadge'), toasts: $('#toasts'),
     stripCd: $('#liveStripCd'), stripTime: $('#liveStripTime'), stripNotice: $('#liveStripNotice')
   };
-  const FOCUS_KEY = 'ny2027-wall-focus';
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
@@ -1756,7 +1914,6 @@
     const c = cityById(id);
     const changed = c.id !== focusId;
     focusId = c.id;
-    store.set(FOCUS_KEY, c.id);
     applyTheme(c);
 
     CITIES.forEach((x) => {
@@ -2907,6 +3064,35 @@
     }
 
     /* ---- 開關 ---- */
+    /* 全螢幕：放大的是「我們的播放框」，不是 YouTube 影片本身。
+       好處：播廣告時也能按、自動換鏡頭時不會跳出全螢幕、倒數和開聲音按鈕也都還在。
+       iPhone 不支援這個功能，就改成把播放框鋪滿整個畫面。 */
+    const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+    const isFull = () => fsEl() === dom.viewport || document.body.classList.contains('live-full');
+    function paintFull() {
+      const on = isFull();
+      dom.fullBtn.setAttribute('aria-pressed', String(on));
+      dom.fsBar.hidden = !on;
+      dom.fsUnmute.hidden = dom.unmute.hidden;
+    }
+    async function setFull(on) {
+      if (on === isFull()) return;
+      if (!on) {
+        document.body.classList.remove('live-full');
+        const out = document.exitFullscreen || document.webkitExitFullscreen;
+        if (fsEl() && out) { try { await out.call(document); } catch (e) { /* 已經離開了 */ } }
+        paintFull();
+        if (active) dom.fullBtn.focus({ preventScroll: true });
+        return;
+      }
+      const go = dom.viewport.requestFullscreen || dom.viewport.webkitRequestFullscreen;
+      let ok = false;
+      if (go) { try { await go.call(dom.viewport); ok = true; } catch (e) { /* 改用鋪滿畫面 */ } }
+      if (!ok) document.body.classList.add('live-full');
+      paintFull();
+      dom.fsExit.focus({ preventScroll: true });
+    }
+
     function open() {
       if (navigator.onLine === false) {
         toast('目前沒有網路，先留在天台煙火夜空陪你倒數！');
@@ -2925,6 +3111,7 @@
       if (window.innerWidth < 980) dom.stage.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'nearest' });
     }
     function close() {
+      setFull(false);
       active = false;
       waitingOnline = false;
       teardown();
@@ -3008,6 +3195,7 @@
         cardDesc: $('#liveCardDesc'), cardActions: $('#liveCardActions'),
         cams: $('#liveCams'), nextBtn: $('#liveNextBtn'), unmute: $('#liveUnmuteBtn'),
         urlToggle: $('#liveUrlToggle'), urlBar: $('#liveUrlBar'), urlForm: $('#liveUrlForm'),
+        viewport: $('#liveViewport'), fullBtn: $('#liveFullBtn'), fsBar: $('#liveFsBar'), fsExit: $('#liveFsExit'), fsUnmute: $('#liveFsUnmute'),
         urlInput: $('#liveUrlInput'), urlMsg: $('#liveUrlMsg'), saved: $('#liveSaved'),
         extLink: $('#liveExtLink'), search: $('#liveSearchLink'), closeBtn: $('#liveCloseBtn'),
         fallbackBar: $('#liveFallbackBar'), fallbackMsg: $('#liveFallbackMsg'),
@@ -3019,6 +3207,14 @@
 
       dom.toggleBtn.addEventListener('click', () => (active ? close() : open()));
       dom.closeBtn.addEventListener('click', () => close());
+      dom.fullBtn.addEventListener('click', () => setFull(!isFull()));
+      dom.fsExit.addEventListener('click', () => setFull(false));
+      dom.fsUnmute.addEventListener('click', () => dom.unmute.click());
+      ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, paintFull));
+      new MutationObserver(paintFull).observe(dom.unmute, { attributes: true, attributeFilter: ['hidden'] });
+      document.addEventListener('keydown', (e) => { // 要比其他 Esc 功能先處理
+        if (e.key === 'Escape' && document.body.classList.contains('live-full')) { e.stopPropagation(); setFull(false); }
+      }, true);
       dom.nextBtn.addEventListener('click', () => {
         if (cams.length < 2) return;
         pickFirst();
@@ -3152,10 +3348,8 @@
     }
 
     const fromHash = (location.hash || '').slice(1);
-    const saved = store.get(FOCUS_KEY);
-    const initial = CITIES.some((c) => c.id === fromHash) ? fromHash
-      : CITIES.some((c) => c.id === saved) ? saved
-        : 'taipei';
+    // 一律先看台北 101；只有網址指定了現場（例如 #sydney）才會先看那一個
+    const initial = CITIES.some((c) => c.id === fromHash) ? fromHash : 'taipei';
     setFocus(initial);
     Wish.init();
     LiveTheater.init();
