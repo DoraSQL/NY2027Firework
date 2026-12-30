@@ -974,7 +974,14 @@
     let g = { w: 1, h: 1, dw: 1, dh: 1, ox: 0, oy: 0, k: 1, wl: null, wh: 0, squash: 1 };
     const done = new Set();
     const strokes = new Map();
-    let clock = 0, skip = false, dirty = false;
+    let clock = 0, skip = false, calm = 99, beat = false, sdt = 0;
+    // 倒影分三步：tiny（很扁的小圖，放大後自然變成直向光柱）→ mid（放大）→ water（左右扭動＋碎成波光）
+    const mk = () => { const c = document.createElement('canvas'); return { c, x: c.getContext('2d') }; };
+    const tiny = mk(), mid = mk(), glintA = mk(), glintB = mk();
+    // 煙霧：小圖放大，柔柔的，被爆炸的光染色
+    const smoke = $('#sceneSmoke');
+    const sctx = smoke.getContext('2d');
+    const puffs = [];
 
     function fit(id, w, h) {
       const s = SCENES[id];
@@ -999,9 +1006,10 @@
         water.style.top = g.wl + 'px';
         water.width = w; water.height = g.wh;
         water.style.height = g.wh + 'px';
-        wctx.lineCap = 'round';
+        buildWater();
       }
       water.hidden = !s.water;
+      smoke.width = Math.max(1, Math.round(w / 5)); smoke.height = Math.max(1, Math.round(h / 5));
       paintBall(false);
     }
 
@@ -1084,10 +1092,42 @@
       const base = b.top + (g.wl != null ? g.wl : g.oy + s.ground * g.dh);
       return y > b.top - 40 && y < base - 50 ? base : null;
     }
-    /** 夜景區比較矮（手機上半部）時，煙火跟著縮小，不會蓋到倒數 */
-    function spread(y) {
+    /** 標準大小的煙火半徑（像素）：跟著夜景區大小走，手機上不會蓋到倒數 */
+    function radius(y) {
       const b = rect();
-      return b.height < 460 && y < b.bottom ? clamp(b.height / 470, 0.5, 1) : 1;
+      const inside = visible() && y < b.bottom;
+      const w = inside ? b.width : window.innerWidth, h = inside ? b.height : window.innerHeight;
+      return clamp(Math.min(w * 0.27, h * 0.19), 50, 185);
+    }
+
+    function addSmoke(x, y, R, color) {
+      if (REDUCED || !visible() || puffs.length > (SMALL ? 14 : 34)) return;
+      const b = rect();
+      for (let i = 0; i < 3; i++) {
+        puffs.push({ x: (x - b.left + rand(-0.4, 0.4) * R) / 5, y: (y - b.top + rand(-0.35, 0.35) * R) / 5, r: R * rand(0.35, 0.6) / 5, life: 1, color, a: rand(0.05, 0.1) });
+      }
+    }
+    function drawSmoke(dt) {
+      if (!puffs.length) return;
+      sdt += dt;
+      if (sdt < 45) return;
+      dt = sdt; sdt = 0;
+      sctx.clearRect(0, 0, smoke.width, smoke.height);
+      for (let i = puffs.length - 1; i >= 0; i--) {
+        const q = puffs[i];
+        q.life -= dt / 4600; q.x += dt * 0.0011; q.y -= dt * 0.0003; q.r += dt * 0.0016;
+        if (q.life <= 0) { puffs.splice(i, 1); continue; }
+        const lit = Math.max(0, (q.life - 0.72) / 0.28); // 剛爆開時被煙火照亮，之後變成灰煙
+        [[q.color, q.a * 1.7 * lit], ['#8d93a6', q.a * q.life]].forEach(([c, a]) => {
+          if (a < 0.004) return;
+          const gr = sctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, q.r);
+          gr.addColorStop(0, c); gr.addColorStop(1, 'transparent');
+          sctx.globalAlpha = a; sctx.fillStyle = gr;
+          sctx.fillRect(q.x - q.r, q.y - q.r, q.r * 2, q.r * 2);
+        });
+      }
+      sctx.globalAlpha = 1;
+      if (!puffs.length) sctx.clearRect(0, 0, smoke.width, smoke.height);
     }
 
     function flash(x, y, size, color) {
@@ -1102,76 +1142,127 @@
       flashEl.animate([{ opacity: Math.min(0.5, 0.34 * size) }, { opacity: 0 }], { duration: 620, easing: 'ease-out' });
     }
 
-    /* ---- 倒影：畫在夜景圖層裡（在文字下面），每一發都跟真的煙火同步 ---- */
+    /* ---- 倒影 ----
+       真實的水面有波紋，像無數面小鏡子：一個光點會被拉成直向光柱，再碎成一段段橫向波光。
+       所以這裡不是把煙火複製再翻過來，而是只留下「哪裡亮、什麼顏色」，拉長、扭動、打碎。 */
+    const TX = 4; // tiny 的橫向縮小倍率
+    function buildWater() {
+      const w = g.w, h = g.wh;
+      tiny.c.width = Math.ceil(w / TX); tiny.c.height = clamp(Math.round(h / 11), 7, 18);
+      mid.c.width = Math.ceil(w / 2); mid.c.height = h;
+      [glintA, glintB].forEach((t, k) => {
+        t.c.width = w; t.c.height = h;
+        const x = t.x;
+        x.fillStyle = `rgba(255,255,255,${k ? 0.62 : 0.34})`;
+        x.fillRect(0, 0, w, h);
+        x.fillStyle = '#fff';
+        const n = Math.min(5200, (w * h) / (k ? 130 : 60));
+        for (let i = 0; i < n; i++) {
+          const d = Math.pow(Math.random(), 0.8); // 0 遠方、1 靠近岸邊：越近波紋越大
+          const len = rand(3, 9) + d * rand(6, 30);
+          const th = 0.7 + d * rand(0.6, 2.2);
+          x.globalAlpha = rand(0.25, 0.95);
+          x.beginPath();
+          x.ellipse(Math.random() * w, d * h, len / 2, th / 2, 0, 0, Math.PI * 2);
+          x.fill();
+        }
+        x.globalAlpha = 1;
+      });
+    }
     let ref = null;
     function reflectBegin(ts, k) {
       ref = null;
       if (g.wl == null || !cur || els.hero.classList.contains('live-mode')) return;
       const b = rect();
       if (b.top + g.wl > window.innerHeight || b.top + g.wl + g.wh < 0) return;
-      ref = b; clock = ts * 0.0035;
-      if (dirty) {
-        wctx.globalCompositeOperation = 'destination-out';
-        wctx.globalAlpha = 1;
-        wctx.fillStyle = `rgba(0,0,0,${Math.min(0.5, 0.17 * k)})`;
-        wctx.fillRect(0, 0, g.w, g.wh);
-      }
-      wctx.globalCompositeOperation = 'lighter';
+      ref = b; clock = ts * 0.001;
+      const x = tiny.x;
+      x.globalCompositeOperation = 'destination-out';
+      x.globalAlpha = 1;
+      x.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.76, k)})`; // 殘影讓水光慢半拍，比較柔
+      x.fillRect(0, 0, tiny.c.width, tiny.c.height);
+      x.globalCompositeOperation = 'source-over'; // 不用疊加發光，許多光點重疊時才不會洗成白色
     }
     function reflect(x, y, color, alpha, size) {
       if (!ref) return;
       if (SMALL && (skip = !skip)) return;
       const up = g.wl - (y - ref.top);
       if (up <= 0) return;
-      const ry = up * g.squash;
-      if (ry > g.wh) return;
-      const deep = ry / g.wh;
-      const rx = x - ref.left + Math.sin(clock + ry * 0.21) * (1.2 + deep * 5);
-      const half = 1.4 + deep * 5;
-      const lv = Math.ceil(alpha * (1 - deep * 0.7) * 5);
+      const ty = (up * g.squash / g.wh) * tiny.c.height;
+      if (ty > tiny.c.height + 1) return;
+      const lv = Math.ceil(alpha * Math.min(1.4, size * 0.6) * 4);
       if (lv < 1) return;
-      const key = color + '|' + lv + '|' + (size > 2 ? 2 : 1);
+      const key = color + '|' + lv;
       let seg = strokes.get(key);
       if (!seg) { seg = []; strokes.set(key, seg); }
-      seg.push(rx - half, ry, rx + half);
+      seg.push((x - ref.left) / TX, ty);
     }
-    function reflectGlow(x, y, r, life) {
+    function reflectGlow(x, y, r, life, color) {
       if (!ref) return;
       const up = g.wl - (y - ref.top);
       if (up <= 0) return;
-      const cx = x - ref.left, cy = Math.min(g.wh, up * g.squash), R = r * 3.2;
-      const gr = wctx.createRadialGradient(cx, cy, 0, cx, cy, R);
-      gr.addColorStop(0, 'rgba(255,236,196,.34)'); gr.addColorStop(1, 'rgba(255,236,196,0)');
-      wctx.globalAlpha = Math.max(0, life) * 0.7;
-      wctx.fillStyle = gr;
-      wctx.fillRect(cx - R, cy - R, R * 2, R * 2);
-      dirty = true;
+      const cx = (x - ref.left) / TX, R = (r * 1.5) / TX;
+      const gr = tiny.x.createLinearGradient(cx - R, 0, cx + R, 0);
+      gr.addColorStop(0, 'transparent'); gr.addColorStop(0.5, color || '#ffe9c2'); gr.addColorStop(1, 'transparent');
+      tiny.x.globalAlpha = Math.max(0, life) * 0.34;
+      tiny.x.fillStyle = gr;
+      tiny.x.fillRect(cx - R, 0, R * 2, tiny.c.height);
+      calm = 0;
     }
     function reflectEnd() {
       if (!ref) { strokes.clear(); return; }
+      if (strokes.size) calm = 0; else calm++;
+      const x = tiny.x, tall = tiny.c.height * 0.42;
       strokes.forEach((seg, key) => {
-        const [color, lv, size] = key.split('|');
-        wctx.globalAlpha = lv * 0.17;
-        wctx.strokeStyle = color;
-        wctx.lineWidth = +size;
-        wctx.beginPath();
-        for (let j = 0; j < seg.length; j += 3) { wctx.moveTo(seg[j], seg[j + 1]); wctx.lineTo(seg[j + 2], seg[j + 1]); }
-        wctx.stroke();
-        dirty = true;
+        const cutAt = key.lastIndexOf('|');
+        x.globalAlpha = Math.min(1, +key.slice(cutAt + 1) * 0.15);
+        x.fillStyle = key.slice(0, cutAt);
+        x.beginPath();
+        for (let j = 0; j < seg.length; j += 2) x.rect(seg[j] - 0.8, seg[j + 1] - tall * 0.42, 1.6, tall); // 直向光柱
+        x.fill();
       });
       strokes.clear();
+      if (calm > 40) return;
+      if ((beat = !beat)) paintWater(); // 水光隔一格畫一次就很順，省一半力氣
+    }
+    function paintWater() {
+      const w = g.w, h = g.wh, m = mid.x;
+      m.clearRect(0, 0, mid.c.width, h);
+      m.drawImage(tiny.c, 0, 0, tiny.c.width, tiny.c.height, 0, 0, mid.c.width, h);
+      wctx.globalCompositeOperation = 'source-over';
+      wctx.globalAlpha = 1;
+      wctx.clearRect(0, 0, w, h);
+      for (let y = 0; y < h;) { // 一條一條左右錯開：遠方細碎、近處大幅搖晃
+        const d = y / h;
+        const sh = Math.min(h - y, 2 + Math.floor(d * 5));
+        const dx = Math.sin(y * 0.71 + clock * 2.3) * (0.6 + d * 2.6) + Math.sin(y * 0.233 - clock * 1.7) * (0.5 + d * 3.2) + Math.sin(y * 0.061 + clock * 0.9) * d * 4;
+        wctx.drawImage(mid.c, 0, y, mid.c.width, sh, dx, y, w, sh);
+        y += sh;
+      }
+      wctx.globalCompositeOperation = 'lighter'; // 再疊一層沒有扭動的底光，光柱才連得起來
+      wctx.globalAlpha = 0.45;
+      wctx.drawImage(mid.c, 0, 0, mid.c.width, h, 0, 0, w, h);
+      wctx.globalAlpha = 1;
+      wctx.globalCompositeOperation = 'destination-in'; // 只留下有波光的地方
+      [[glintA, clock * 9], [glintB, -clock * 14]].forEach(([t, v]) => {
+        const o = Math.round(((v % w) + w) % w); // 取整數，接縫才不會出現細線
+        // 兩張接在一起捲動；destination-in 一次要蓋滿，所以先裁切左右兩半
+        wctx.save(); wctx.beginPath(); wctx.rect(0, 0, o, h); wctx.clip(); wctx.drawImage(t.c, o - w, 0); wctx.restore();
+        wctx.save(); wctx.beginPath(); wctx.rect(o, 0, w - o, h); wctx.clip(); wctx.drawImage(t.c, o, 0); wctx.restore();
+      });
     }
     function clearWater() {
+      tiny.x.clearRect(0, 0, tiny.c.width, tiny.c.height);
       wctx.globalCompositeOperation = 'source-over';
       wctx.clearRect(0, 0, water.width, water.height);
-      dirty = false;
+      calm = 99;
     }
 
     if ('ResizeObserver' in window) new ResizeObserver(layout).observe(el);
     else window.addEventListener('resize', layout);
 
     return {
-      show, at, baseFor, spread, flash, visible, reflectBegin, reflect, reflectGlow, reflectEnd, clearWater,
+      show, at, baseFor, radius, flash, addSmoke, drawSmoke, visible, get smoking() { return puffs.length > 0; }, reflectBegin, reflect, reflectGlow, reflectEnd, clearWater,
       setBall(p) { if (Math.abs(p - ballProg) < 0.0005) return; const near = Math.abs(p - ballProg) < 0.05; ballProg = p; paintBall(near); },
       get info() { return Object.assign({ cur, ballProg }, g); }
     };
@@ -1186,14 +1277,24 @@
     let W = 0, H = 0, DPR = 1;
     const rockets = [];
     const parts = [];
-    const MAX = REDUCED ? 600 : (SMALL ? 1200 : 2800);
+    const MAX = REDUCED ? 600 : (SMALL ? 1100 : 2900);
     let palette = CITIES[0].fw;
     let raf = 0, last = 0, idleFrames = 0;
     const batches = new Map();
+    const trails = new Map();
+    // 自動調整畫質：跑不動就減少光點、火花和尾巴長度，順了再慢慢加回來
+    let Q = SMALL ? 0.7 : 1, avg = 16, qAt = 0;
+    function tune(dt, ts) {
+      avg += (Math.min(dt, 60) - avg) * 0.08;
+      if (ts - qAt < 400) return;
+      qAt = ts;
+      if (avg > 21) Q = Math.max(0.3, Q * (avg > 30 ? 0.72 : 0.87));
+      else if (avg < 17.6) Q = Math.min(1, Q * 1.03);
+    }
     const flashes = [];
 
     function resize() {
-      DPR = Math.min(2, window.devicePixelRatio || 1);
+      DPR = Math.min(SMALL ? 1.5 : 2, window.devicePixelRatio || 1);
       W = window.innerWidth; H = window.innerHeight;
       cvs.width = Math.round(W * DPR); cvs.height = Math.round(H * DPR);
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1203,117 +1304,117 @@
     window.addEventListener('resize', resize);
 
     const panOf = (x) => ((x / Math.max(1, W)) * 2 - 1) * 0.75;
-    const TYPES = ['peony', 'peony', 'ring', 'willow', 'crossette', 'glitter', 'palm', 'double', 'heart'];
+    // 出現比例：以真實煙火大會常見的圓菊、牡丹、金柳為主
+    const TYPES = ['chrys', 'chrys', 'chrys', 'peony', 'peony', 'willow', 'willow', 'brocade', 'saturn', 'palm', 'crossette'];
+    const GOLD = '#ffc56b', SILVER = '#e6edff', EMBER = '#d8743a', SPARK = '#ffb45c';
+    const shellColor = () => (Math.random() < 0.28 ? GOLD : pick(palette));
 
     function launch(tx, ty, opts = {}) {
-      const sx = opts.sx != null ? opts.sx : clamp(tx + rand(-0.12, 0.12) * W, 20, W - 20);
+      const sx = opts.sx != null ? opts.sx : clamp(tx + rand(-0.05, 0.05) * W, 20, W - 20);
       const base = opts.sy != null ? opts.sy : Scene.baseFor(tx, ty);
       const sy = base != null ? base : H + 6;
       const dist = Math.max(80, sy - ty);
-      const dur = opts.dur || (0.75 + (dist / H) * 0.75) * rand(0.9, 1.1);
+      const dur = opts.dur || (0.85 + (dist / H) * 0.9) * rand(0.92, 1.1);
       rockets.push({
         sx, sy, tx, ty, x: sx, y: sy, px: sx, py: sy, t: 0, dur,
-        color: opts.color || pick(palette),
+        color: opts.color || shellColor(),
         type: opts.type || pick(TYPES),
-        size: opts.size || rand(0.85, 1.25),
+        size: opts.size || rand(0.8, 1.25),
         quiet: opts.quiet || 1,
-        wob: rand(-1, 1)
+        tail: opts.tail != null ? opts.tail : Math.random() < 0.6 // 有些拖著金尾巴，有些幾乎看不見，像真的一樣
       });
       Sound.launch(panOf(sx), dur, opts.quiet || 1);
       start();
     }
 
     function P(x, y, vx, vy, o) {
-      return Object.assign({ x, y, px: x, py: y, vx, vy, life: 1, decay: rand(0.011, 0.019), g: 0.045, fr: 0.975, size: 2, color: '#fff', flicker: false, split: false }, o);
+      return Object.assign({ x, y, px: x, py: y, vx, vy, life: 1, decay: 0.014, g: 0.02, fr: 0.95, size: 1.7, color: '#fff', c2: null, flicker: 0, emit: 0, hot: true, split: false, tr: 0, th: null, tc: 0 }, o);
+    }
+    /** 把球面上平均分布的光點投影到畫面：外圈自然比較密，看起來才是一顆「球」 */
+    function sphere(n, fn) {
+      const off = Math.random() * 6.28;
+      for (let i = 0; i < n; i++) {
+        const u = 1 - (2 * (i + 0.5)) / n;
+        const a = i * 2.39996 + off + rand(-0.09, 0.09);
+        const q = Math.sqrt(1 - u * u);
+        const j = rand(0.93, 1.05);
+        fn(Math.cos(a) * q * j, u * j, i);
+      }
     }
 
+    /**
+     * 每一種都用「半徑」設計：一開始衝很快、被空氣煞住、停一下、再慢慢往下掉
+     * fr：空氣阻力（越小煞越快）　g：下墜　decay：燃燒速度（越小燒越久）　emit：沿路掉火花的機率
+     */
     function burst(x, y, type, color, size = 1, quiet = 1) {
-      const scale = SMALL ? 0.65 : 1;
-      let n = Math.round((type === 'ring' ? 70 : type === 'heart' ? 80 : 120) * size * scale);
-      if (parts.length > MAX) n = Math.round(n * 0.25);
-      else if (parts.length > MAX * 0.7) n = Math.round(n * 0.6);
-      const c2 = pick(palette.filter((c) => c !== color)) || '#fff';
-      const sp = (SMALL ? 4.6 : 6) * size * Scene.spread(y);
+      const R = Scene.radius(y) * size;
+      const busy = parts.length > MAX * 0.75 ? 0.35 : parts.length > MAX * 0.5 ? 0.65 : 1;
+      const N = (n) => Math.round(n * (SMALL ? 0.8 : 1) * (0.45 + 0.55 * Q) * busy * clamp(size, 0.7, 1.35));
+      const c2 = pick(palette.filter((c) => c !== color)) || GOLD;
+      const star = (dx, dy, rr, o) => {
+        const fr = o.fr || 0.95;
+        const v = R * rr * (1 - fr) / fr;
+        parts.push(P(x, y, dx * v, dy * v, o));
+      };
       Scene.flash(x, y, size * quiet, color);
+      Scene.addSmoke(x, y, R, color);
       switch (type) {
-        case 'ring': {
-          const tilt = rand(0.35, 1);
-          const rot = rand(0, Math.PI);
-          for (let i = 0; i < n; i++) {
-            const a = (i / n) * Math.PI * 2;
-            let vx = Math.cos(a) * sp, vy = Math.sin(a) * sp * tilt;
-            const cr = Math.cos(rot), sr = Math.sin(rot);
-            [vx, vy] = [vx * cr - vy * sr, vx * sr + vy * cr];
-            parts.push(P(x, y, vx, vy, { color, decay: rand(0.012, 0.016), size: 2.2 }));
-          }
-          for (let i = 0; i < n / 3; i++) {
-            const a = Math.random() * Math.PI * 2, s = Math.random() * sp * 0.35;
-            parts.push(P(x, y, Math.cos(a) * s, Math.sin(a) * s, { color: c2, size: 1.6 }));
-          }
+        case 'willow': { // 金柳：慢慢張開、垂成一片金簾，停很久
+          sphere(N(88), (dx, dy) => star(dx, dy, 0.92, { color: GOLD, c2: EMBER, fr: 0.957, g: rand(0.017, 0.023), decay: rand(0.0036, 0.0052), size: 1.35, emit: 0.22, flicker: 0.25, tr: 30 }));
           break;
         }
-        case 'willow': {
-          for (let i = 0; i < n; i++) {
-            const a = Math.random() * Math.PI * 2, s = Math.sqrt(Math.random()) * sp * 0.8;
-            parts.push(P(x, y, Math.cos(a) * s, Math.sin(a) * s, { color: i % 4 ? '#ffd27a' : '#fff1c4', decay: rand(0.005, 0.008), g: 0.035, fr: 0.968, size: 1.8, flicker: true }));
-          }
+        case 'brocade': { // 錦冠：金色主體，尾巴一直閃
+          sphere(N(104), (dx, dy) => star(dx, dy, 1.02, { color: GOLD, c2: '#fff0c8', fr: 0.953, g: rand(0.013, 0.018), decay: rand(0.0056, 0.0078), size: 1.4, emit: 0.16, flicker: 0.6, tr: 17 }));
           break;
         }
-        case 'crossette': {
-          const m = Math.round(14 * size);
+        case 'palm': { // 椰子樹：少少幾支粗枝，每支都拖著濃濃的火花
+          const m = SMALL ? 9 : 13;
+          const off = Math.random() * 6.28;
           for (let i = 0; i < m; i++) {
-            const a = (i / m) * Math.PI * 2, s = sp * 0.75;
-            parts.push(P(x, y, Math.cos(a) * s, Math.sin(a) * s, { color, decay: 0.014, size: 2.8, split: true, splitAt: rand(0.45, 0.6), c2 }));
+            const a = off + (i / m) * 6.28 + rand(-0.16, 0.16);
+            star(Math.cos(a), Math.sin(a) * 0.86 - 0.16, rand(0.78, 1.04), { color: '#ffe0a0', c2: EMBER, fr: 0.958, g: 0.024, decay: rand(0.0068, 0.0088), size: 2.3, emit: 1.5, tr: 20 });
           }
           break;
         }
-        case 'glitter': {
+        case 'crossette': { // 十字：幾顆大星飛出去，再各自分裂成四顆
+          const m = SMALL ? 9 : 14;
+          sphere(m, (dx, dy) => star(dx, dy, 0.8, { color, c2: color, fr: 0.955, decay: 0.013, size: 2, emit: 0.35, split: true, splitAt: rand(0.44, 0.52), sc: c2 }));
+          break;
+        }
+        case 'saturn':
+        case 'ring': { // 土星：一顆球加一圈斜斜的光環
+          if (type === 'saturn') sphere(N(64), (dx, dy) => star(dx, dy, 0.62, { color, fr: 0.945, decay: rand(0.011, 0.015), size: 1.6 }));
+          const n = N(46), tilt = rand(0.22, 0.5), rot = rand(-0.6, 0.6), cr = Math.cos(rot), sr = Math.sin(rot);
           for (let i = 0; i < n; i++) {
-            const a = Math.random() * Math.PI * 2, s = Math.sqrt(Math.random()) * sp;
-            parts.push(P(x, y, Math.cos(a) * s, Math.sin(a) * s, { color: i % 3 ? '#ffffff' : color, decay: rand(0.008, 0.013), size: 1.6, flicker: true }));
+            const a = (i / n) * 6.28, ex = Math.cos(a), ey = Math.sin(a) * tilt;
+            star(ex * cr - ey * sr, ex * sr + ey * cr, 1.12, { color: type === 'ring' ? color : c2, fr: 0.95, decay: rand(0.011, 0.014), size: 1.7 });
           }
           break;
         }
-        case 'palm': {
-          const arms = 8;
-          for (let k = 0; k < arms; k++) {
-            const a = (k / arms) * Math.PI * 2 + rand(-0.1, 0.1);
-            for (let j = 0; j < 14 * size; j++) {
-              const s = sp * (0.35 + (j / (14 * size)) * 0.75);
-              parts.push(P(x, y, Math.cos(a) * s, Math.sin(a) * s, { color: j % 3 ? color : '#fff6d0', decay: rand(0.009, 0.013), g: 0.055, size: 2.4 }));
-            }
-          }
+        case 'peony': { // 牡丹：乾淨的彩色圓球，不拖尾；一半會中途變色
+          const change = Math.random() < 0.5 ? c2 : null;
+          sphere(N(120), (dx, dy) => star(dx, dy, 1, { color, c2: change, fr: 0.944, g: 0.016, decay: rand(0.0105, 0.0142), size: 1.9 }));
+          sphere(N(26), (dx, dy) => star(dx, dy, 0.4, { color: color === GOLD ? SILVER : GOLD, fr: 0.944, g: 0.014, decay: rand(0.012, 0.016), size: 1.6 }));
           break;
         }
-        case 'double': {
-          for (let i = 0; i < n; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const inner = i % 2 === 0;
-            const s = (inner ? 0.45 : 1) * sp * rand(0.85, 1);
-            parts.push(P(x, y, Math.cos(a) * s, Math.sin(a) * s, { color: inner ? c2 : color, size: inner ? 1.8 : 2.2 }));
-          }
-          break;
-        }
-        case 'heart': {
-          for (let i = 0; i < n; i++) {
-            const t = (i / n) * Math.PI * 2;
-            const hx = 16 * Math.pow(Math.sin(t), 3);
-            const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
-            const k = sp / 17;
-            parts.push(P(x, y, hx * k, hy * k, { color: i % 2 ? '#ff7aa8' : '#ffd1e8', decay: 0.013, g: 0.025, fr: 0.97, size: 2.2 }));
-          }
-          break;
-        }
-        default: { // peony
-          for (let i = 0; i < n; i++) {
-            const a = Math.random() * Math.PI * 2, s = Math.pow(Math.random(), 0.45) * sp;
-            parts.push(P(x, y, Math.cos(a) * s, Math.sin(a) * s, { color: i % 5 === 0 ? c2 : color, size: 2.1 }));
-          }
+        default: { // chrys 菊花：滿滿的細絲，尾巴帶火花，最後閃爍消失
+          const tip = Math.random() < 0.55 ? c2 : null;
+          sphere(N(116), (dx, dy) => star(dx, dy, 1.04, { color, c2: tip, fr: 0.95, g: 0.017, decay: rand(0.0082, 0.0112), size: 1.6, emit: 0.1, flicker: 0.35, tr: 9 }));
+          if (size > 0.95) sphere(N(34), (dx, dy) => star(dx, dy, 0.48, { color: SILVER, fr: 0.945, decay: rand(0.011, 0.015), size: 1.4 }));
         }
       }
-      // 中心閃光
-      parts.push(P(x, y, 0, 0, { color: '#ffffff', decay: 0.09, g: 0, fr: 1, size: 0, flash: 26 * size }));
+      parts.push(P(x, y, 0, 0, { color, decay: 0.075, g: 0, fr: 1, size: 0, flash: R * 0.5 }));
       Sound.boom(size, panOf(x), quiet);
+    }
+
+    /** 地面噴出的扇形彗星，用在煙火秀的高潮 */
+    function mine(x, base, n = 7) {
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (i / (n - 1) - 0.5) * 1.05 + rand(-0.04, 0.04);
+        const v = Scene.radius(base - 60) * rand(0.074, 0.092);
+        parts.push(P(x, base, Math.cos(a) * v, Math.sin(a) * v, { color: '#ffe0a0', c2: EMBER, fr: 0.966, g: 0.03, decay: rand(0.012, 0.015), size: 2, emit: 1.1, tr: 14 }));
+      }
+      start();
     }
 
     /** 粒子拼出文字（例如 2027） */
@@ -1329,19 +1430,18 @@
       o.fillText(text, off.width / 2, off.height / 2);
       let data;
       try { data = o.getImageData(0, 0, off.width, off.height).data; } catch (e) { return; }
-      const step = Math.max(4, Math.round(fs / (SMALL ? 16 : 22)));
+      const step = Math.max(4, Math.round(fs / (SMALL ? 19 : 34)));
       const pts = [];
       for (let y = 0; y < off.height; y += step) {
         for (let x = 0; x < off.width; x += step) {
-          if (data[(y * off.width + x) * 4 + 3] > 128) pts.push([x - off.width / 2, y - off.height / 2]);
+          const jx = Math.round(x + rand(-0.3, 0.3) * step), jy = Math.round(y + rand(-0.3, 0.3) * step); // 打散格子，才像真的火花
+          if (jx > 0 && jy > 0 && jx < off.width && jy < off.height && data[(jy * off.width + jx) * 4 + 3] > 128) pts.push([jx - off.width / 2, jy - off.height / 2]);
         }
       }
-      const cols = palette;
       pts.forEach(([dx, dy]) => {
-        const col = cols[Math.floor(((dx / off.width) + 0.5) * cols.length) % cols.length];
         parts.push(P(cx, cy, 0, 0, {
-          color: col, size: 2.6, decay: 0, g: 0, fr: 1,
-          target: true, ox: cx + rand(-8, 8), oy: cy + rand(-8, 8), tx: cx + dx, ty: cy + dy, tt: 0, hold: rand(1.8, 2.2)
+          color: Math.random() < 0.8 ? GOLD : '#fff3d0', c2: EMBER, size: rand(1.7, 2.6), decay: 0, g: 0, fr: 1, hot: false,
+          target: true, ox: cx + dx * 0.25 + rand(-20, 20), oy: cy + dy * 0.2 + rand(-14, 14), tx: cx + dx, ty: cy + dy, tt: rand(-0.12, 0), hold: rand(2.2, 2.9), flicker: 0.16
         }));
       });
       Sound.boom(1.6, 0, 1);
@@ -1362,109 +1462,145 @@
       const dt = Math.min(50, ts - last || 16.7);
       last = ts;
       const k = dt / 16.67;
+      tune(dt, ts);
 
-      // 讓舊畫面淡出（透明畫布用 destination-out 做拖尾）
+      // 讓舊畫面慢慢淡出：衝得快的光點自然拖出長尾巴，停下來就變成一個點
+      ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'destination-out';
-      ctx.fillStyle = `rgba(0,0,0,${Math.min(0.5, 0.2 * k)})`;
+      ctx.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.865, k)})`;
       ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
       Scene.reflectBegin(ts, k);
 
-      // 火箭
+      // 火箭：細細的金線往上爬，越高越慢
       for (let i = rockets.length - 1; i >= 0; i--) {
         const r = rockets[i];
         r.t += dt / 1000 / r.dur;
-        const e = 1 - Math.pow(1 - Math.min(1, r.t), 2.2);
+        const e = 1 - Math.pow(1 - Math.min(1, r.t), 1.9);
         r.px = r.x; r.py = r.y;
-        r.x = r.sx + (r.tx - r.sx) * e + Math.sin(r.t * 18) * r.wob * 1.2;
+        r.x = r.sx + (r.tx - r.sx) * e;
         r.y = r.sy + (r.ty - r.sy) * e;
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = '#fff3d6';
-        ctx.lineWidth = 2.2;
+        const dim = r.tail ? 0.75 : 0.28;
+        ctx.globalAlpha = dim * (1 - r.t * 0.55);
+        ctx.strokeStyle = '#ffd9a0';
+        ctx.lineWidth = r.tail ? 1.5 : 1;
         ctx.beginPath(); ctx.moveTo(r.px, r.py); ctx.lineTo(r.x, r.y); ctx.stroke();
-        if (Math.random() < 0.7 && parts.length < MAX) {
-          parts.push(P(r.x, r.y, rand(-0.4, 0.4), rand(0.5, 1.5), { color: '#ffcf8a', decay: rand(0.04, 0.07), g: 0.02, size: 1.3 }));
-        }
+        Scene.reflect(r.x, r.y, '#ffd9a0', dim * 0.8, 1.6);
+        if (r.tail && Math.random() < 0.8 * k && parts.length < MAX) spark(r.x, r.y, 0, 0.35);
         if (r.t >= 1) {
           rockets.splice(i, 1);
           burst(r.x, r.y, r.type, r.color, r.size, r.quiet);
         }
       }
 
-      // 粒子
+      // 光點
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i];
+        p.px = p.x; p.py = p.y;
         if (p.target) {
-          p.tt += dt / 900;
-          const e = 1 - Math.pow(1 - Math.min(1, p.tt), 3);
-          p.px = p.x; p.py = p.y;
+          p.tt += dt / 950;
+          const e = 1 - Math.pow(1 - clamp(p.tt, 0, 1), 3);
           p.x = p.ox + (p.tx - p.ox) * e;
           p.y = p.oy + (p.ty - p.oy) * e;
           if (p.tt >= 1) {
             p.hold -= dt / 1000;
-            p.px = p.x - 0.6; p.py = p.y - 0.6;
-            if (p.hold <= 0) {
-              p.target = false; p.vx = rand(-0.6, 0.6); p.vy = rand(-0.4, 0.8);
-              p.g = 0.03; p.fr = 0.98; p.decay = rand(0.008, 0.014); p.flicker = true;
+            if (p.hold <= 0) { // 停夠了，像金柳一樣灑下來
+              p.target = false; p.vx = rand(-0.25, 0.25); p.vy = rand(-0.2, 0.3);
+              p.g = 0.02; p.fr = 0.965; p.decay = rand(0.007, 0.012); p.emit = SMALL ? 0 : 0.05;
             }
           }
         } else {
-          p.px = p.x; p.py = p.y;
           const f = Math.pow(p.fr, k);
-          p.vx *= f; p.vy *= f;
-          p.vy += p.g * k;
+          p.vx = p.vx * f + WIND * k; p.vy = p.vy * f + p.g * k;
           p.x += p.vx * k; p.y += p.vy * k;
           p.life -= p.decay * k;
+          if (p.emit && p.life > 0.12 && parts.length < MAX && Math.random() < p.emit * k * Q) spark(p.x, p.y, p.vx * 0.12, p.vy * 0.12);
         }
 
         if (p.split && p.life < p.splitAt) {
           p.split = false; p.life = 0;
+          const a0 = Math.random() * 1.57, v = Scene.radius(p.y) * 0.016;
           for (let j = 0; j < 4; j++) {
-            const a = (j / 4) * Math.PI * 2 + Math.random();
-            const s = rand(1.6, 2.6);
-            parts.push(P(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, { color: p.c2, decay: rand(0.02, 0.03), size: 1.6 }));
+            const a = a0 + j * 1.571;
+            parts.push(P(p.x, p.y, Math.cos(a) * v, Math.sin(a) * v, { color: p.sc, fr: 0.96, decay: rand(0.021, 0.027), size: 1.6 }));
           }
           Sound.boom(0.25, panOf(p.x), 0.25);
         }
 
         if (p.life <= 0 || p.y > H + 40) { parts.splice(i, 1); continue; }
-
-        let alpha = Math.min(1, p.life * 1.2);
-        if (p.flicker) alpha *= Math.random() < 0.3 ? 0.25 : 1;
         if (p.flash) { flashes.push(p); continue; }
-        // 依「顏色＋透明度＋粗細」分批，一批只畫一次，粒子多也不卡
-        const key = p.color + '|' + Math.max(1, Math.round(alpha * 8)) + '|' + p.size;
+
+        // 亮度：剛炸開最亮，後段慢慢暗；會閃的在尾聲才開始閃
+        let alpha = p.spark ? p.life * 0.75 : Math.min(1, p.life * 1.7);
+        if (p.flicker && (p.target ? p.tt >= 1 : p.life < 0.55) && Math.random() < p.flicker) alpha *= 0.22;
+        // 顏色：白熱 → 本色 → 變色或餘燼
+        let col = p.color;
+        if (p.hot && !p.spark && p.life > 0.93) col = '#fff6e4';
+        else if (p.c2 && p.life < (p.c2 === EMBER ? 0.3 : 0.5)) col = p.c2;
+        const lv = p.spark ? (alpha > 0.35 ? 4 : 2) : Math.max(2, Math.round(alpha * 4) * 2);
+        const key = col + '|' + lv + '|' + (p.size < 1.2 ? 1 : p.size < 1.9 ? 1.6 : 2.2);
         let seg = batches.get(key);
         if (!seg) { seg = []; batches.set(key, seg); }
         seg.push(p.px, p.py, p.x + 0.01, p.y + 0.01);
-        Scene.reflect(p.x, p.y, p.color, alpha, p.size);
+        if (!p.spark) Scene.reflect(p.x, p.y, col, alpha, p.size);
+        // 長尾巴：記住走過的路，越舊越暗，金柳垂下來的金絲就是這樣來的
+        if (p.tr && !REDUCED) {
+          p.tc += dt;
+          if (!p.th) p.th = [p.x, p.y];
+          else if (p.tc > 90) { p.tc = 0; p.th.push(p.x, p.y); while (p.th.length > Math.max(4, Math.round(p.tr * 0.54 * Q)) * 2) p.th.splice(0, 2); }
+          const h = p.th, m = h.length / 2;
+          const tcol = p.c2 === EMBER || p.color === GOLD ? GOLD : p.color;
+          for (let q = 0; q < m; q++) {
+            const lvl = Math.min(4, 1 + Math.floor(((q + 1) / m) * 3.4 * Math.min(1, alpha + 0.25)));
+            const tk = tcol + '|' + lvl;
+            let ts2 = trails.get(tk);
+            if (!ts2) { ts2 = []; trails.set(tk, ts2); }
+            const last = q === m - 1;
+            ts2.push(h[q * 2], h[q * 2 + 1], last ? p.x : h[q * 2 + 2], last ? p.y : h[q * 2 + 3]);
+          }
+        }
       }
-      batches.forEach((seg, key) => {
-        const [color, a, size] = key.split('|');
-        ctx.globalAlpha = a / 8;
+      // 尾巴每一格都重畫，會和殘影疊加變亮，所以這裡用很低的透明度
+      ctx.lineWidth = 1;
+      ctx.lineCap = 'butt';
+      trails.forEach((seg, key) => {
+        const [color, l] = key.split('|');
+        ctx.globalAlpha = 0.018 + l * 0.021;
         ctx.strokeStyle = color;
-        ctx.lineWidth = +size;
         ctx.beginPath();
         for (let j = 0; j < seg.length; j += 4) { ctx.moveTo(seg[j], seg[j + 1]); ctx.lineTo(seg[j + 2], seg[j + 3]); }
         ctx.stroke();
       });
+      trails.clear();
+      ctx.lineCap = SMALL || Q < 0.8 ? 'square' : 'round';
+      const halo = !SMALL && Q > 0.85 && parts.length < 1700;
+      batches.forEach((seg, key) => {
+        const [color, a, size] = key.split('|');
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        for (let j = 0; j < seg.length; j += 4) { ctx.moveTo(seg[j], seg[j + 1]); ctx.lineTo(seg[j + 2], seg[j + 3]); }
+        if (halo && a > 3 && size > 1.2) { ctx.globalAlpha = (a / 8) * 0.09; ctx.lineWidth = size * 4.5; ctx.stroke(); } // 光暈
+        ctx.globalAlpha = a / 8;
+        ctx.lineWidth = +size;
+        ctx.stroke();
+      });
       batches.clear();
-      Scene.reflectEnd();
-      for (const p of flashes) {
-        ctx.globalAlpha = Math.max(0, p.life);
-        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.flash);
-        g.addColorStop(0, 'rgba(255,255,255,.9)');
-        g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g;
+      for (const p of flashes) { // 炸開那一下的柔光
+        const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.flash);
+        gr.addColorStop(0, 'rgba(255,248,232,.85)'); gr.addColorStop(0.16, 'rgba(255,240,210,.34)'); gr.addColorStop(1, 'rgba(255,230,190,0)');
+        ctx.globalAlpha = Math.max(0, p.life * p.life) * 0.5;
+        ctx.fillStyle = gr;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.flash, 0, Math.PI * 2); ctx.fill();
-        Scene.reflectGlow(p.x, p.y, p.flash, p.life);
+        Scene.reflectGlow(p.x, p.y, p.flash, p.life, p.color);
       }
       flashes.length = 0;
       ctx.globalAlpha = 1;
+      Scene.reflectEnd();
+      Scene.drawSmoke(dt);
 
-      if (!rockets.length && !parts.length) {
+      if (!rockets.length && !parts.length && !Scene.smoking) {
         idleFrames++;
-        if (idleFrames > 30) {
+        if (idleFrames > 50) {
           ctx.globalCompositeOperation = 'source-over';
           ctx.clearRect(0, 0, W, H);
           Scene.clearWater();
@@ -1475,11 +1611,18 @@
       raf = requestAnimationFrame(frame);
     }
 
+    const WIND = 0.0012; // 微風，和煙飄的方向一致
+    /** 沿路掉落的小火花 */
+    function spark(x, y, vx, vy) {
+      parts.push(P(x, y, vx + rand(-0.12, 0.12), vy + rand(-0.08, 0.14), { color: SPARK, decay: rand(0.018, 0.045), g: 0.012, fr: 0.96, size: 0.9, spark: true, flicker: 0.3 }));
+    }
+
     return {
-      launch, burst, textBurst, salvo,
+      launch, burst, textBurst, salvo, mine,
       setPalette(p) { palette = p; },
       get size() { return { W, H }; },
       get count() { return parts.length + rockets.length; },
+      get quality() { return Q; },
       randomLaunch(opts = {}) {
         const p = Scene.at(Math.random(), Math.random());
         launch(p.x, p.y, opts);
@@ -1790,7 +1933,7 @@
   /* ---------------------------------------------------------
      8. 跨年煙火秀（預覽 5 秒倒數 / 真實最後 10 秒）
      --------------------------------------------------------- */
-  /** 純淨模式：收起所有介面，只留夜景、煙火和倒數。動一下滑鼠或碰一下螢幕，就會出現「退出純淨」 */
+  /** 純淨模式：收起所有介面，只留夜景、煙火和倒數。動一下滑鼠或碰一下螢幕，就會出現「顯示選單」 */
   const Clean = {
     on: false, by: null, timer: 0, y: 0,
     btn: $('#cleanBtn'), exit: $('#cleanExit'),
@@ -1859,7 +2002,7 @@
       this.showNum(String(n));
       Sound.tick(false);
       const p = Scene.at(rand(0.12, 0.88), rand(0.05, 0.7));
-      Fx.launch(p.x, p.y, { size: 0.7, quiet: 0.5, type: pick(['peony', 'ring', 'glitter']) });
+      Fx.launch(p.x, p.y, { size: 0.7, quiet: 0.5, type: pick(['peony', 'chrys', 'saturn']) });
     },
 
     startPreview() {
@@ -1917,9 +2060,17 @@
         }, t);
         t += Math.max(170, 700 - prog * 560);
       }
-      this.later(() => Fx.launch(W * 0.3, H * 0.28, { type: 'heart', size: 1.2 }), total * 0.55);
-      this.later(() => Fx.launch(W * 0.7, H * 0.28, { type: 'heart', size: 1.2 }), total * 0.55 + 250);
-      this.later(() => { Fx.salvo(SMALL ? 8 : 14); Sound.cheer(); }, total);
+      // 高潮：岸邊噴出扇形彗星，最後用一整排大金柳收尾
+      [0.42, 0.66].forEach((q) => [0.14, 0.38, 0.62, 0.86].forEach((fx, i) => this.later(() => {
+        const base = Scene.baseFor(fx * W, H * 0.3);
+        if (base != null && !REDUCED) Fx.mine(fx * W, base, SMALL ? 5 : 7);
+      }, total * q + i * 130)));
+      this.later(() => { Fx.salvo(SMALL ? 5 : 8); Sound.cheer(); }, total * 0.86);
+      const row = SMALL ? [0.22, 0.5, 0.78] : [0.1, 0.3, 0.5, 0.7, 0.9];
+      row.forEach((fx, i) => this.later(() => {
+        const p = Scene.at(fx, 0.25 + (i % 2) * 0.2);
+        Fx.launch(p.x, p.y, { type: 'willow', size: SMALL ? 1.25 : 1.4, tail: true });
+      }, total + Math.abs(i - (row.length - 1) / 2) * 160));
       this.later(() => {
         this.btnReplay.hidden = false;
         this.btnClose.textContent = '回到倒數牆';
@@ -2135,7 +2286,7 @@
           el.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
           setTimeout(() => {
             const r = el.getBoundingClientRect();
-            Fx.launch(r.left + r.width / 2, Math.max(40, r.top - 40), { type: pick(['heart', 'glitter', 'peony']), size: 0.9 });
+            Fx.launch(r.left + r.width / 2, Math.max(40, r.top - 40), { type: pick(['chrys', 'peony', 'brocade']), size: 0.9 });
           }, 900);
         }
       });
