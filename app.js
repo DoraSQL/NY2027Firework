@@ -1309,7 +1309,11 @@
     const GOLD = '#ffc56b', SILVER = '#e6edff', EMBER = '#d8743a', SPARK = '#ffb45c';
     const shellColor = () => (Math.random() < 0.28 ? GOLD : pick(palette));
 
+    /** 分頁在背景時畫面會停住，但計時器還在跑；這時先不放，免得一回來幾千顆同時炸開 */
+    const asleep = () => document.hidden || (raf && performance.now() - last > 900);
+
     function launch(tx, ty, opts = {}) {
+      if (asleep()) return;
       const sx = opts.sx != null ? opts.sx : clamp(tx + rand(-0.05, 0.05) * W, 20, W - 20);
       const base = opts.sy != null ? opts.sy : Scene.baseFor(tx, ty);
       const sy = base != null ? base : H + 6;
@@ -1347,6 +1351,7 @@
      * fr：空氣阻力（越小煞越快）　g：下墜　decay：燃燒速度（越小燒越久）　emit：沿路掉火花的機率
      */
     function burst(x, y, type, color, size = 1, quiet = 1) {
+      if (document.hidden) return;
       const R = Scene.radius(y) * size;
       const busy = parts.length > MAX * 0.75 ? 0.35 : parts.length > MAX * 0.5 ? 0.65 : 1;
       const N = (n) => Math.round(n * (SMALL ? 0.8 : 1) * (0.45 + 0.55 * Q) * busy * clamp(size, 0.7, 1.35));
@@ -1409,6 +1414,7 @@
 
     /** 地面噴出的扇形彗星，用在煙火秀的高潮 */
     function mine(x, base, n = 7) {
+      if (asleep()) return;
       for (let i = 0; i < n; i++) {
         const a = -Math.PI / 2 + (i / (n - 1) - 0.5) * 1.05 + rand(-0.04, 0.04);
         const v = Scene.radius(base - 60) * rand(0.074, 0.092);
@@ -1419,6 +1425,7 @@
 
     /** 粒子拼出文字（例如 2027） */
     function textBurst(text, cx, cy) {
+      if (asleep()) return;
       const off = document.createElement('canvas');
       const fs = Math.round(clamp(W * 0.26, 90, 300));
       off.width = Math.round(fs * text.length * 0.7 + 40);
