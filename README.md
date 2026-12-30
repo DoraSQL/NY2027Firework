@@ -124,3 +124,6 @@ NY2027Firework/
 ## 📄 授權
 
 本專案採用 [MIT License](LICENSE)。
+
+😺 如果覺得這個專案還不錯，歡迎幫我點一顆 ⭐ Star！  
+😺 If you find this project helpful, feel free to leave a ⭐ Star!
