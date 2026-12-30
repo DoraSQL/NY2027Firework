@@ -1181,3 +1181,9 @@ body.live-full #fx { visibility: hidden; }
   .live-stage:has(.strip-notice:not([hidden])) { --live-chrome: 364px; }
   .live-delay-note { display: none; }
 }
+/* 矮螢幕：視窗至少留 780 寬給上面那排按鈕，影片改成限制高度（左右留黑邊），不裁畫面 */
+@media (min-width: 980px) {
+  .live-stage { min-width: min(100%, 780px); }
+  .live-viewport:not(:fullscreen) { max-height: calc(100dvh - var(--live-chrome, 330px)); }
+  body.live-full .live-viewport { max-height: none; }
+}
